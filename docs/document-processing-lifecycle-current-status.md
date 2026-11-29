@@ -3,7 +3,7 @@
 **Reviewed:** 2026-11-29  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Source head at review:** `987c6b36354e1ce753259d7aad46d01d02c5d8e6`
+**Source head at review:** `b5b560e5accc9a54b92caf36815895fda817a7e1`
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
 
@@ -48,6 +48,7 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 
 ## Next engineering order
 
+- [x] Add a focused active-generation deletion regression test using an in-memory Qdrant instance; verify generation vectors and SQL generation rows are removed while a second tenant's generation vector remains.
 - [ ] Reproduce late-write-after-cleanup and late-write-after-delete with controllable upsert barriers.
 - [ ] Specify and validate external-write/deletion fencing; handle timeout and accepted-but-unacknowledged operations explicitly.
 - [ ] Implement durable deletion intent/tombstone and retry checkpoints only after the fence and visibility contract are defined. Cover detail/list, retrieval, processing claims, and replacement.
@@ -61,7 +62,8 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - `a4289fa9d4e2991811004146c6474c77f33130fd` — regression test for abandoned-generation document entering legacy processor.
 - `e967f83d547808732d28417b4f8c044aeee18c06` — retrieval-integrity regression.
 - `bcc175d02d9202e584aae197fbbd768f1648899a` — dense retrieval identity/scope validation and tests.
-- `987c6b36354e1ce753259d7aad46d01d02c5d8e6` — lifecycle status/docs checkpoint (latest branch head at review).
+- `987c6b36354e1ce753259d7aad46d01d02c5d8e6` — lifecycle status/docs checkpoint.
+- `b5b560e5accc9a54b92caf36815895fda817a7e1` — regression test for document deletion purging active-generation vectors and SQL generation rows without touching another tenant's vectors; CI pending at this checkpoint.
 
 ## CI verification
 
@@ -70,4 +72,4 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Run [#403](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46152993501) passed for `a4289fa9`: 688 passed, 2 skipped, 5 warnings.
 - Run [#408](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46153463779) **passed for the latest reviewed branch head** `987c6b36354e1ce753259d7aad46d01d02c5d8e6`: 688 passed, 2 skipped, 5 warnings in 110.63 seconds. PostgreSQL 17 migrations, dependency audit (no known vulnerabilities), and backend byte-compilation completed successfully.
 
-CI results are exact-SHA evidence, not local test execution or proof of lifecycle concurrency safety. No local tests were run for this review. NEXORA is not represented as production-ready.
+CI results are exact-SHA evidence, not local test execution or proof of lifecycle concurrency safety. No local tests were run for this review. The active-generation deletion regression test was added after Run #408 and awaits its own exact-SHA CI result. NEXORA is not represented as production-ready.

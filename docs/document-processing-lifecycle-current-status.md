@@ -34,6 +34,7 @@ This is the current-status reference for the generation-based document lifecycle
 | Late Qdrant write fence | **Missing / unproven** | Lease preflight does not cancel an already-in-flight request |
 | Durable deletion intent / retry | **Missing** | External Qdrant, SQL, and local-file operations are not coordinated by persisted workflow intent |
 | Legacy processor | **Still present** | Benchmark/evaluation callsites; no lease or external-write fence |
+| Legacy stale-recovery overlap | **Confirmed risk** | Legacy claim has no attempt/lease; generic recovery can reclaim lease-less PROCESSING by stale `updated_at` after 30 minutes, while legacy indexing has no heartbeat |
 | Cross-store atomicity | **Unavailable** | PostgreSQL and Qdrant do not share a transaction |
 | Durable work queue | **Missing** | Processing is an in-process FastAPI background task |
 
@@ -43,6 +44,7 @@ This is the current-status reference for the generation-based document lifecycle
 2. **Document deletion partial failure:** Qdrant purge precedes SQL deletion. SQL failure can leave a document without vectors; local-file failure after SQL deletion can leave an orphan file. No durable intent/retry record coordinates these operations.
 3. **Late write after deletion:** an already-issued request can complete after the purge. SQL hydration prevents deleted SQL content from being returned, but orphan vectors can remain.
 4. **Lease boundary:** SQL tokens/leases fence guarded SQL transitions, not an external request that already passed a preflight check.
+5. **Legacy stale-recovery overlap:** the legacy processor claims PROCESSING without an attempt token/lease, and its indexing loop does not heartbeat. Recovery treats lease-less PROCESSING with stale `updated_at` as reclaimable after 30 minutes; a sufficiently long legacy indexing run could therefore continue after recovery resets the row, overlapping a new claim. This path remains limited to benchmark/evaluation callsites but is not fully fenced.
 
 Do not enable automatic cleanup or claim deletion is reconciled until deterministic delayed-write tests and an external-write/deletion fencing protocol establish the guarantee.
 
@@ -53,7 +55,7 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - [ ] Specify and validate external-write/deletion fencing; handle timeout and accepted-but-unacknowledged operations explicitly.
 - [ ] Implement durable deletion intent/tombstone and retry checkpoints only after the fence and visibility contract are defined. Cover detail/list, retrieval, processing claims, and replacement.
 - [ ] Add durable abandoned-generation cleanup claims/reconciler with idempotent cleanup and explicit terminal/tombstone policy; prove it cannot race late writes.
-- [ ] Audit legacy callsites, document-wide operations, local storage cleanup, and migration downgrade/upgrade paths; restrict unsafe compatibility paths where feasible.
+- [ ] Resolve the legacy stale-recovery overlap with a bounded lease/heartbeat and ownership-guarded writes, or disable stale reclaim for legacy work while defining a recovery policy; audit legacy callsites, document-wide operations, local storage cleanup, and migration downgrade/upgrade paths.
 - [ ] Add concurrency/failure tests; run full CI on the exact final SHA; review all code, migrations, and docs before completion.
 
 ## Engineering changes

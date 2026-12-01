@@ -811,6 +811,7 @@ def test_delete_document_purges_active_generation_vectors_and_sql_rows(
                 status="active",
             )
         )
+        db.flush()  # Ensure the parent generation exists before inserting its chunk.
         db.add(
             DocumentGenerationChunk(
                 generation_id=generation_id,

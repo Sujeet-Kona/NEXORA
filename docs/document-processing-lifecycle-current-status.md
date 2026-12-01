@@ -69,6 +69,9 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - `b5b560e5accc9a54b92caf36815895fda817a7e1` — regression test for document deletion purging active-generation vectors and SQL generation rows without touching another tenant's vectors; CI pending at this checkpoint.
 
 ## CI verification
+- Run [#410](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272860381) and [#411](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272880609) failed (688 passed, 2 skipped, 1 failed each) on the same active-generation deletion SQL-cascade assertion.
+- Run [#413](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46665392036) is in progress for test fix commit `8f62c488f9d4a9658d7d502ba77de1a1cfac1b1c`; the test explicitly enables and asserts SQLite foreign-key enforcement before asserting SQL cascade behavior.
+- Run [#414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46665452428) is in progress for docs checkpoint `8f979e49bbf2f93a3fe1d9ce9122d97e8c51e38`.
 - Run [#412](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46273050424) failed for `d94f7e73`: 688 passed, 2 skipped, 1 failed. The failure was the new deletion regression asserting SQL generation-row cascade while the shared SQLite test engine had foreign-key enforcement disabled. The test now enables and asserts `PRAGMA foreign_keys=ON` for that scenario; fix commit `8f62c488` awaits exact-SHA CI.
 
 - Run [#399](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46016882587) passed for `e967f83d`: 685 passed, 2 skipped, 5 warnings.

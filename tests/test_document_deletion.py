@@ -782,6 +782,11 @@ def test_delete_document_purges_active_generation_vectors_and_sql_rows(
     monkeypatch,
 ):
     monkeypatch.setattr(settings, "storage_path", str(tmp_path))
+    # SQLite disables foreign-key cascades by default in this test fixture.
+    # Enable them so document deletion verifies SQL generation cleanup too.
+    connection = db.connection()
+    connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+    assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
 
     def create_active_generation_document(email, organization_name, document_name):
         owner = create_user(db, email, email.split("@")[0])

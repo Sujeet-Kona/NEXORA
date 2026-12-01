@@ -75,14 +75,13 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Run [#413](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46665392036) failed for test commit `8f62c488f9d4a9658d7d502ba77de1a1cfac1b1c`: enabling SQLite FK enforcement exposed that the fixture inserted the child chunk before the generation parent was flushed.
 - Run [#414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46665452428) failed on the same child-before-parent fixture insertion.
 - Run [#415](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666084292) failed on the same fixture insertion.
-- Run [#416](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666637037) is in progress for ingestion documentation commit `c510b42c024e69988858d8be310a289dae8ead6e`.
-- Run [#417](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666750980) is in progress for the parent-generation flush test fix `fdadaf66b888a18aab8bbb31f928577d7741ffbc`.
-- Run [#418](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667115002) is in progress for code/test fix commit `fdadaf66b888a18aab8bbb31f928577d7741ffbc`.
+- Run [#416](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666637037) failed on the same child-before-parent fixture insertion.
+- Run [#417](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666750980) failed on the same child-before-parent fixture insertion.
+- Run [#418](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667115002) is in progress for code/test fix commit `fdadaf66b888a18aab8bbb31f928577d7741ffbc` (flush the generation parent before adding its child chunk).
 - Run [#419](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667283482) is in progress for lifecycle status checkpoint `9d9a60cc884d30ec508d743f277680e40dee835b`.
-- Run [#420](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667309097) is in progress for the latest PR head `df5bd90eb3e0df834c62e218d69b387da6973cb1` (CI link correction).
-
-- Run [#416](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666190214) is in progress for ingestion-doc checkpoint `c510b42c024e69988858d8be310a289dae8ead6e`; exact run ID was observed at creation.
-- Run [#412](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46273050424) failed for `d94f7e73`: 688 passed, 2 skipped, 1 failed. The failure was the new deletion regression asserting SQL generation-row cascade while the shared SQLite test engine had foreign-key enforcement disabled. The test now enables and asserts `PRAGMA foreign_keys=ON` for that scenario; fix commit `8f62c488` awaits exact-SHA CI.
+- Run [#420](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667309097) is in progress for CI-link correction commit `df5bd90eb3e0df834c62e218d69b387da6973cb1`.
+- Run [#421](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667556769) is in progress for latest engineering-status commit `5f13bf7bb132bbac80521497d817962145c05d29`.
+- Run [#412](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46273050424) failed for `d94f7e73`: 688 passed, 2 skipped, 1 failed because the SQLite test fixture did not enforce foreign-key cascades. The test enables FK enforcement in `8f62c488`; that exposed child-before-parent fixture insertion, corrected by flushing the generation parent in `fdadaf66`. Runs #413–#417 failed on this second fixture issue; #418 is the CI run for the corrected test.
 
 - Run [#399](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46016882587) passed for `e967f83d`: 685 passed, 2 skipped, 5 warnings.
 - Run [#401](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46017324303) passed for `bcc175d0`: 687 passed, 2 skipped, 5 warnings.

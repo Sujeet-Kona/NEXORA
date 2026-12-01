@@ -77,6 +77,10 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Run [#415](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666084292) failed on the same fixture insertion.
 - Run [#416](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666637037) is in progress for ingestion documentation commit `c510b42c024e69988858d8be310a289dae8ead6e`.
 - Run [#417](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666750980) is in progress for the parent-generation flush test fix `fdadaf66b888a18aab8bbb31f928577d7741ffbc`.
+- Run [#418](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667115002) is in progress for code/test fix commit `fdadaf66b888a18aab8bbb31f928577d7741ffbc`.
+- Run [#419](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667283482) is in progress for lifecycle status checkpoint `9d9a60cc884d30ec508d743f277680e40dee835b`.
+- Run [#420](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667309097) is in progress for the latest PR head `df5bd90eb3e0df834c62e218d69b387da6973cb1` (CI link correction).
+
 - Run [#416](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666190214) is in progress for ingestion-doc checkpoint `c510b42c024e69988858d8be310a289dae8ead6e`; exact run ID was observed at creation.
 - Run [#412](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46273050424) failed for `d94f7e73`: 688 passed, 2 skipped, 1 failed. The failure was the new deletion regression asserting SQL generation-row cascade while the shared SQLite test engine had foreign-key enforcement disabled. The test now enables and asserts `PRAGMA foreign_keys=ON` for that scenario; fix commit `8f62c488` awaits exact-SHA CI.
 

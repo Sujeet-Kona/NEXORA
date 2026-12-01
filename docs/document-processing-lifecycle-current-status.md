@@ -74,7 +74,7 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Run [#410](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272860381) and [#411](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272880609) failed (688 passed, 2 skipped, 1 failed each) on the same active-generation deletion SQL-cascade assertion.
 - Run [#413](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46665392036) failed for test commit `8f62c488f9d4a9658d7d502ba77de1a1cfac1b1c`: enabling SQLite FK enforcement exposed that the fixture inserted the child chunk before the generation parent was flushed.
 - Run [#414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46665452428) failed on the same child-before-parent fixture insertion.
-- Run [#415](https://github.com/Sujeet-Kona/NEXORA/actions/46666084292) failed on the same fixture insertion.
+- Run [#415](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666084292) failed on the same fixture insertion.
 - Run [#416](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666637037) is in progress for ingestion documentation commit `c510b42c024e69988858d8be310a289dae8ead6e`.
 - Run [#417](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666750980) is in progress for the parent-generation flush test fix `fdadaf66b888a18aab8bbb31f928577d7741ffbc`.
 - Run [#416](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666190214) is in progress for ingestion-doc checkpoint `c510b42c024e69988858d8be310a289dae8ead6e`; exact run ID was observed at creation.

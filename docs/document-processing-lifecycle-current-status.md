@@ -3,7 +3,7 @@
 **Reviewed:** 2026-12-01  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Source head at review:** `d94f7e73384535064bb35b1ded260dec7e356599`
+**Source head at review:** `c510b42c024e69988858d8be310a289dae8ead6e`
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
 
@@ -60,6 +60,7 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 
 ## Engineering changes
 - `8f62c488f9d4a9658d7d502ba77de1a1cfac1b1c` — fix active-generation deletion regression setup: explicitly enable SQLite foreign-key cascades in the test before asserting SQL generation rows are removed.
+- `c510b42c024e69988858d8be310a289dae8ead6e` — correct `docs/document-ingestion.md` to describe the generation-based API worker, legacy benchmark processor, active-generation version replacement behavior, and cleanup limitations.
 
 - `16391b948ec353e8497d4eab4f79bf6b9967f414` — atomic legacy claim and refusal for generation-managed documents.
 - `a4289fa9d4e2991811004146c6474c77f33130fd` — regression test for abandoned-generation document entering legacy processor.
@@ -72,6 +73,8 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Run [#410](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272860381) and [#411](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272880609) failed (688 passed, 2 skipped, 1 failed each) on the same active-generation deletion SQL-cascade assertion.
 - Run [#413](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46665392036) is in progress for test fix commit `8f62c488f9d4a9658d7d502ba77de1a1cfac1b1c`; the test explicitly enables and asserts SQLite foreign-key enforcement before asserting SQL cascade behavior.
 - Run [#414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46665452428) is in progress for docs checkpoint `8f979e49bbf2f93a3fe1d9ce9122d97e8c51e38`.
+- Run [#415](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666084292) is in progress for status-document checkpoint `2b8e8c6157e0f2a7eecaefb30a7533b2245cd809`.
+- Run [#416](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666190214) is in progress for ingestion-doc checkpoint `c510b42c024e69988858d8be310a289dae8ead6e`; exact run ID was observed at creation.
 - Run [#412](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46273050424) failed for `d94f7e73`: 688 passed, 2 skipped, 1 failed. The failure was the new deletion regression asserting SQL generation-row cascade while the shared SQLite test engine had foreign-key enforcement disabled. The test now enables and asserts `PRAGMA foreign_keys=ON` for that scenario; fix commit `8f62c488` awaits exact-SHA CI.
 
 - Run [#399](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46016882587) passed for `e967f83d`: 685 passed, 2 skipped, 5 warnings.

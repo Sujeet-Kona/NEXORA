@@ -1,9 +1,9 @@
 # NEXORA document-processing lifecycle: current status
 
-**Reviewed:** 2026-12-01  
+**Reviewed:** 2026-12-02  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Source head at review:** `fdadaf66b888a18aab8bbb31f928577d7741ffbc`
+**Source code/test head at review:** `9a0b83f781bec06c6e298574d3f085bac043c685`
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
 
@@ -14,7 +14,7 @@ This is the current-status reference for the generation-based document lifecycle
 - Each attempt stages generation-specific SQL chunks and Qdrant vectors. Point IDs are generation-scoped; staging does not intentionally delete the previous active index.
 - Readiness checks the staged SQL chunk indexes against generation-scoped Qdrant vectors. Promotion is conditional on current ownership and updates the active generation and READY state in SQL.
 - Dense and lexical retrieval use the SQL active-generation pointer. Dense results hydrate from active SQL chunks; returned text and tenant scope are authoritative in SQL. Dense hits are checked for generation, tenant/document scope, non-boolean non-negative chunk index, and deterministic UUID5 point ID before hydration.
-- Stale recovery resets expired PROCESSING documents to PENDING, clears attempt token/lease, and marks that attempt's staging rows abandoned. It does not delete vectors.
+- Stale recovery resets only PROCESSING documents with a non-null expired lease, clears attempt token/lease, and marks that attempt's staging rows abandoned. Lease-less rows are not reclaimed from updated_at because the legacy indexer has no recurring lease heartbeat; those rows require explicit administrative recovery. Recovery does not delete vectors.
 - Failed candidates can be retired without changing the active pointer.
 - The legacy processor uses an atomic PENDING claim and refuses documents with active-generation pointers, generation history, or attempt/lease metadata. Its guard and regression test are verified by Run #403. Legacy processing still lacks an attempt lease and external-write fence.
 
@@ -34,7 +34,7 @@ This is the current-status reference for the generation-based document lifecycle
 | Late Qdrant write fence | **Missing / unproven** | Lease preflight does not cancel an already-in-flight request |
 | Durable deletion intent / retry | **Missing** | External Qdrant, SQL, and local-file operations are not coordinated by persisted workflow intent |
 | Legacy processor | **Still present** | Benchmark/evaluation callsites; no lease or external-write fence |
-| Legacy stale-recovery overlap | **Confirmed risk** | Legacy claim has no attempt/lease; generic recovery can reclaim lease-less PROCESSING by stale `updated_at` after 30 minutes, while legacy indexing has no heartbeat |
+| Legacy stale-recovery overlap | **Mitigated for automatic recovery** | Recovery now ignores lease-less PROCESSING rows; these require explicit administrative recovery. Legacy external writes still lack a fence |
 | Cross-store atomicity | **Unavailable** | PostgreSQL and Qdrant do not share a transaction |
 | Durable work queue | **Missing** | Processing is an in-process FastAPI background task |
 
@@ -44,7 +44,7 @@ This is the current-status reference for the generation-based document lifecycle
 2. **Document deletion partial failure:** Qdrant purge precedes SQL deletion. SQL failure can leave a document without vectors; local-file failure after SQL deletion can leave an orphan file. No durable intent/retry record coordinates these operations.
 3. **Late write after deletion:** an already-issued request can complete after the purge. SQL hydration prevents deleted SQL content from being returned, but orphan vectors can remain.
 4. **Lease boundary:** SQL tokens/leases fence guarded SQL transitions, not an external request that already passed a preflight check.
-5. **Legacy stale-recovery overlap:** the legacy processor claims PROCESSING without an attempt token/lease, and its indexing loop does not heartbeat. Recovery treats lease-less PROCESSING with stale `updated_at` as reclaimable after 30 minutes; a sufficiently long legacy indexing run could therefore continue after recovery resets the row, overlapping a new claim. This path remains limited to benchmark/evaluation callsites but is not fully fenced.
+5. **Legacy processing recovery limitation:** the legacy processor claims PROCESSING without an attempt token/lease and does not heartbeat during indexing. Timestamp-based recovery has been removed, preventing automatic reclaim of a potentially live legacy job. A crashed lease-less legacy job can now remain PROCESSING until an administrator explicitly resets it. The legacy path still has no external-write fence and remains limited to benchmark/evaluation callsites.
 
 Do not enable automatic cleanup or claim deletion is reconciled until deterministic delayed-write tests and an external-write/deletion fencing protocol establish the guarantee.
 
@@ -55,7 +55,8 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - [ ] Specify and validate external-write/deletion fencing; handle timeout and accepted-but-unacknowledged operations explicitly.
 - [ ] Implement durable deletion intent/tombstone and retry checkpoints only after the fence and visibility contract are defined. Cover detail/list, retrieval, processing claims, and replacement.
 - [ ] Add durable abandoned-generation cleanup claims/reconciler with idempotent cleanup and explicit terminal/tombstone policy; prove it cannot race late writes.
-- [ ] Resolve the legacy stale-recovery overlap with a bounded lease/heartbeat and ownership-guarded writes, or disable stale reclaim for legacy work while defining a recovery policy; audit legacy callsites, document-wide operations, local storage cleanup, and migration downgrade/upgrade paths.
+- [x] Disable timestamp-based stale reclaim for lease-less legacy PROCESSING rows; require explicit administrative recovery to avoid overlapping a live legacy indexer.
+- [ ] Add a lease/heartbeat and ownership-guarded external writes to the legacy path, or remove its remaining callsites; audit legacy callsites, document-wide operations, local storage cleanup, and migration downgrade/upgrade paths.
 - [ ] Add concurrency/failure tests; run full CI on the exact final SHA; review all code, migrations, and docs before completion.
 
 ## Engineering changes
@@ -69,6 +70,8 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - `bcc175d02d9202e584aae197fbbd768f1648899a` — dense retrieval identity/scope validation and tests.
 - `987c6b36354e1ce753259d7aad46d01d02c5d8e6` — lifecycle status/docs checkpoint.
 - `b5b560e5accc9a54b92caf36815895fda817a7e1` — regression test for document deletion purging active-generation vectors and SQL generation rows without touching another tenant's vectors; CI pending at this checkpoint.
+- `8bed023b7bd5ddad3a368c6f652e7cd3b843566e` — restrict stale recovery to explicit expired leases; lease-less legacy rows are no longer reclaimed by timestamp.
+- `9a0b83f781bec06c6e298574d3f085bac043c685` — add regression tests proving lease-less legacy and malformed token-without-lease rows remain PROCESSING rather than being reclaimed by timestamp.
 
 ## CI verification
 
@@ -77,6 +80,7 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Run [#418](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667115002) passed on exact code/test SHA `fdadaf66b888a18aab8bbb31f928577d7741ffbc`: 689 passed, 2 skipped, 5 warnings in 125.20 seconds.
 - Run [#419](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667283482) passed on exact status-document SHA `9d9a60cc884d30ec508d743f277680e40dee835b`: 689 passed, 2 skipped, 5 warnings in 108.74 seconds. Dependency audit found no known vulnerabilities; byte-compilation and migrations completed.
 - Run [#420](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667309097) passed (689 passed, 2 skipped, 5 warnings in 110.19s) for the CI-link docs commit; [#421](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667556769) passed (689 passed, 2 skipped, 5 warnings in 115.56s) for the status-doc commit. Both completed migrations, dependency audit (no known vulnerabilities), byte-compilation, and tests.
-- Runs [#422](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46668022096) (status docs) and [#423](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46668439189) (status docs) remain in progress on docs-only commits.
+- Run [#424](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46668676843) passed on exact docs SHA `cdddd17ad0055698992e7e1e6005aa41bc1549b6`: 689 passed, 2 skipped, 5 warnings in 121.88 seconds; PostgreSQL migrations, dependency audit, and byte-compilation completed.
+- The lease-less recovery code/test commits `8bed023b` and `9a0b83f7` are newer than Run #424 and await exact-SHA CI.
 - Earlier passes: [#399](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46016882587) (685 passed), [#401](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46017324303) (687 passed), [#403](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46152993501) (688 passed), [#408](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46153463779) (688 passed), and [#409](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272630081) (688 passed), each with 2 skipped and 5 warnings.
 - No local tests were run in this review. Exact-SHA CI passing does not prove lifecycle concurrency safety. The deletion regression test now passes on #418 and #419, while the latest documentation-only head remains CI-pending. NEXORA is not represented as production-ready.

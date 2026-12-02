@@ -25,12 +25,19 @@ legacy path is fully removed.
 
 ## Stale-worker recovery
 
-Recovery selects PROCESSING documents whose lease is expired, or whose lease is
-NULL and whose updated timestamp is older than the fallback threshold. Recovery
-locks document rows with `FOR UPDATE SKIP LOCKED`, abandons staging generations
-associated with the stale attempt (while excluding the document's active
-generation), and returns the document to PENDING while clearing the attempt and
-lease fields.
+Recovery selects only PROCESSING documents with a non-null, expired lease.
+It locks document rows with `FOR UPDATE SKIP LOCKED`, abandons staging
+generations associated with the stale attempt (while excluding the document's
+active generation), and returns the document to PENDING while clearing the
+attempt and lease fields.
+
+Lease-less PROCESSING rows are deliberately not reclaimed from `updated_at`.
+The legacy processor has no attempt token or recurring lease heartbeat; it
+updates `updated_at` before entering its external indexing loop, but a long
+indexing operation can outlive that timestamp. A timestamp fallback could
+therefore reset a still-running legacy job and allow another worker to claim
+the document. Such rows now require explicit administrative recovery until
+the legacy path is removed or made lease-aware.
 
 The lease and attempt token protect SQL mutations and promotion. They do **not**
 cancel an already-issued external Qdrant request. A request may be delayed or

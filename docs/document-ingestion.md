@@ -147,10 +147,13 @@ fenced.
 
 If there are no chunks, this path returns 0 **after deleting existing document
 vectors**. The legacy processor is not the API background worker. It has no
-attempt lease or external-write fence; stale recovery can reclaim a lease-less
-`PROCESSING` document after 30 minutes while a sufficiently long legacy job
-continues. The legacy claim guard refuses documents with generation history or
-active-generation metadata, but the legacy recovery overlap remains a known risk.
+attempt lease or external-write fence. Recovery now reclaims only documents
+with an explicitly expired lease, so lease-less legacy `PROCESSING` rows are
+not automatically reset based on `updated_at`; they require explicit
+administrative recovery after a crash. The legacy claim guard refuses documents
+with generation history or active-generation metadata. This avoids automatic
+recovery overlapping a still-running legacy indexer, but does not add fencing
+to its external Qdrant writes.
 
 ## Versioning and re-indexing
 

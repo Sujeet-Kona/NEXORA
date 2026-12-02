@@ -12,7 +12,6 @@ from backend.dependencies.database import get_session_factory
 from backend.main import app, recover_stale_processing_jobs
 from backend.repositories.document_repository import create_document
 from backend.services.document_processing_recovery import (
-    STALE_PROCESSING_AFTER,
     recover_stale_document_processing,
     recover_stale_processing_documents,
 )
@@ -44,8 +43,7 @@ def create_processing_document(db, email):
 
     stale_at = (
         datetime.now(timezone.utc).replace(tzinfo=None)
-        - STALE_PROCESSING_AFTER
-        - timedelta(minutes=1)
+        - timedelta(hours=1)
     )
 
     db.execute(
@@ -307,8 +305,7 @@ def test_unexpired_lease_is_not_recovered_when_updated_at_is_old(db):
             ),
             updated_at=(
                 datetime.now(timezone.utc).replace(tzinfo=None)
-                - STALE_PROCESSING_AFTER
-                - timedelta(minutes=5)
+                - timedelta(hours=1)
             ),
         )
     )
@@ -319,7 +316,37 @@ def test_unexpired_lease_is_not_recovered_when_updated_at_is_old(db):
     assert db.get(Document, document.id).status == DocumentStatus.PROCESSING
 
 
-def test_missing_lease_with_attempt_token_uses_stale_timestamp_fallback(db):
+def test_lease_less_legacy_processing_is_not_recovered_by_timestamp(db):
+    document = create_processing_document(
+        db,
+        "recovery-lease-less-legacy@example.com",
+    )
+    stale_at = (
+        datetime.now(timezone.utc).replace(tzinfo=None)
+        - timedelta(hours=1)
+    )
+    db.execute(
+        update(Document)
+        .where(Document.id == document.id)
+        .values(
+            processing_attempt_id=None,
+            processing_lease_expires_at=None,
+            updated_at=stale_at,
+        )
+    )
+    db.commit()
+
+    assert recover_stale_document_processing(db, document.id) is False
+    assert recover_stale_processing_documents(db) == 0
+
+    db.expire_all()
+    unchanged = db.get(Document, document.id)
+    assert unchanged.status == DocumentStatus.PROCESSING
+    assert unchanged.processing_attempt_id is None
+    assert unchanged.processing_lease_expires_at is None
+
+
+def test_missing_lease_with_attempt_token_is_not_recovered_by_timestamp(db):
     document = create_processing_document(
         db,
         "recovery-missing-lease-attempt@example.com",
@@ -332,15 +359,14 @@ def test_missing_lease_with_attempt_token_uses_stale_timestamp_fallback(db):
             processing_lease_expires_at=None,
             updated_at=(
                 datetime.now(timezone.utc).replace(tzinfo=None)
-                - STALE_PROCESSING_AFTER
-                - timedelta(minutes=1)
+                - timedelta(hours=1)
             ),
         )
     )
     db.commit()
 
-    assert recover_stale_document_processing(db, document.id) is True
+    assert recover_stale_document_processing(db, document.id) is False
     db.expire_all()
-    recovered = db.get(Document, document.id)
-    assert recovered.status == DocumentStatus.PENDING
-    assert recovered.processing_attempt_id is None
+    unchanged = db.get(Document, document.id)
+    assert unchanged.status == DocumentStatus.PROCESSING
+    assert unchanged.processing_attempt_id == "malformed-attempt-without-lease"

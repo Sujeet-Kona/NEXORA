@@ -1,6 +1,5 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from backend.db.models import (
@@ -10,7 +9,6 @@ from backend.db.models import (
 )
 
 
-STALE_PROCESSING_AFTER = timedelta(minutes=30)
 STALE_RECOVERY_REASON = (
     "Previous processing worker expired; document queued for retry"
 )
@@ -61,25 +59,26 @@ def _abandon_staging_generations(
 
 
 def recover_stale_processing_documents(db: Session) -> int:
-    """Return stale PROCESSING jobs to PENDING and abandon their staging rows.
+    """Recover only PROCESSING jobs with an explicitly expired lease.
+
+    Lease-less rows are intentionally not reclaimed from updated_at:
+    the legacy indexer has no ownership token or recurring lease heartbeat,
+    so a timestamp fallback can reset a still-running external indexing job.
+    Such rows require explicit administrative recovery until the legacy path
+    is removed or made lease-aware.
 
     Document rows are locked before the attempt token is cleared. Generation
     rows are transitioned only for that document/tenant/attempt. External
     vector cleanup is deferred to a reconciler and is never performed here.
     """
-    cutoff = _utc_now_naive() - STALE_PROCESSING_AFTER
+    now = _utc_now_naive()
 
     documents = (
         db.query(Document)
         .filter(
             Document.status == DocumentStatus.PROCESSING,
-            or_(
-                Document.processing_lease_expires_at <= _utc_now_naive(),
-                and_(
-                    Document.processing_lease_expires_at.is_(None),
-                    Document.updated_at < cutoff,
-                ),
-            ),
+            Document.processing_lease_expires_at.is_not(None),
+            Document.processing_lease_expires_at <= now,
         )
         .with_for_update(skip_locked=True)
         .all()
@@ -107,20 +106,19 @@ def recover_stale_document_processing(
     db: Session,
     document_id: int,
 ) -> bool:
-    """Lock and reset one stale PROCESSING document before retrying it."""
-    cutoff = _utc_now_naive() - STALE_PROCESSING_AFTER
+    """Reset one PROCESSING document only when its explicit lease expired.
+
+    Lease-less legacy jobs are left untouched; updated_at is not a safe
+    ownership signal while the legacy processor may still be indexing.
+    """
+    now = _utc_now_naive()
     document = (
         db.query(Document)
         .filter(
             Document.id == document_id,
             Document.status == DocumentStatus.PROCESSING,
-            or_(
-                Document.processing_lease_expires_at <= _utc_now_naive(),
-                and_(
-                    Document.processing_lease_expires_at.is_(None),
-                    Document.updated_at < cutoff,
-                ),
-            ),
+            Document.processing_lease_expires_at.is_not(None),
+            Document.processing_lease_expires_at <= now,
         )
         .with_for_update(skip_locked=True)
         .first()

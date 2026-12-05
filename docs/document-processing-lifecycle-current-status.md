@@ -3,7 +3,7 @@
 **Reviewed:** 2026-12-05  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Current PR head at review:** `087a95c1e6c9d5c02d6b80039215363eb2a64b1b`  
+**Current PR head at review:** `9d92619ef06735d9ddba3a6deda4a521cbc659e5`  
 **Latest code/test commit with terminal CI:** `9a0b83f781bec06c6e298574d3f085bac043c685`
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
@@ -105,3 +105,5 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Re-inspected `document_service.py`, `qdrant_repository.py`, recovery, generation worker, and the current lifecycle status. Confirmed deletion remains Qdrant purge -> SQL delete/commit -> local file deletion, without durable intent/retry; late accepted Qdrant writes can still recreate orphan vectors. Replacement correctly avoids purging active-generation vectors.
 - The PR description still contained stale validation text saying Run #429 was in progress and did not record Run #430. Corrected the lifecycle status and PR validation record in this checkpoint.
 - No application-code patch was made: the delayed-write guarantee still needs a controllable Qdrant upsert barrier and a defined visibility/fencing contract. Do not introduce a cleanup worker or deletion retry that can race un-fenced writes.
+
+- Run [#431](https://github.com/Sujeet-Kona/NEXORA/actions/runs/47526413267) was triggered for documentation commit `9d92619ef06735d9ddba3a6deda4a521cbc659e5`; it was still in progress at the time of this checkpoint.

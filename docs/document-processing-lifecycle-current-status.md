@@ -1,0 +1,109 @@
+# NEXORA document-processing lifecycle: current status
+
+**Reviewed:** 2026-12-05  
+**PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
+**Branch:** `feat/document-processing-attempt-ownership`  
+**Current PR head at review:** `9d92619ef06735d9ddba3a6deda4a521cbc659e5`  
+**Latest code/test commit with terminal CI:** `9a0b83f781bec06c6e298574d3f085bac043c685`
+
+This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
+
+## Implemented path (source review)
+
+- The API background worker routes processing through `process_document_generation`, not the legacy `process_document` pipeline.
+- A pending document is claimed with an attempt token and expiring lease. Guarded SQL writes, lease renewal, failure finalization, and promotion require current ownership.
+- Each attempt stages generation-specific SQL chunks and Qdrant vectors. Point IDs are generation-scoped; staging does not intentionally delete the previous active index.
+- Readiness checks the staged SQL chunk indexes against generation-scoped Qdrant vectors. Promotion is conditional on current ownership and updates the active generation and READY state in SQL.
+- Dense and lexical retrieval use the SQL active-generation pointer. Dense results hydrate from active SQL chunks; returned text and tenant scope are authoritative in SQL. Dense hits are checked for generation, tenant/document scope, non-boolean non-negative chunk index, and deterministic UUID5 point ID before hydration.
+- Stale recovery resets only PROCESSING documents with a non-null expired lease, clears attempt token/lease, and marks that attempt's staging rows abandoned. Lease-less rows are not reclaimed from updated_at because the legacy indexer has no recurring lease heartbeat; those rows require explicit administrative recovery. Recovery does not delete vectors.
+- Failed candidates can be retired without changing the active pointer.
+- The legacy processor uses an atomic PENDING claim and refuses documents with active-generation pointers, generation history, or attempt/lease metadata. Its guard and regression test are verified by Run #403. Legacy processing still lacks an attempt lease and external-write fence.
+
+## Lifecycle checklist
+
+| Area | Status | Evidence / limitation |
+|---|---|---|
+| Attempt claim / lease | Implemented | Conditional claim; token-guarded renew/finalize |
+| Generation-isolated staging | Implemented | SQL chunks and Qdrant IDs scoped by generation |
+| Active-generation retrieval | Implemented | Dense and lexical SQL active-pointer filtering |
+| Promotion readiness | Implemented | SQL chunk indexes checked against Qdrant generation indexes before promotion |
+| Dense hit identity validation | CI verified | Run #401 on `bcc175d0`, 687 passed / 2 skipped; payload scope, chunk index and point identity validated before hydration |
+| Stale attempt recovery | Implemented, external-write limitation remains | SQL recovery cannot cancel already-issued Qdrant requests |
+| Legacy processor claim guard | CI verified | Run #403 on `a4289fa9`, 688 passed / 2 skipped |
+| Failed candidate cleanup | Primitive only | Delete/count helper can race delayed writes; not automated |
+| Abandoned-generation reconciler | **Missing** | No durable claim, retry, or terminal cleanup workflow |
+| Late Qdrant write fence | **Missing / unproven** | Lease preflight does not cancel an already-in-flight request |
+| Durable deletion intent / retry | **Missing** | External Qdrant, SQL, and local-file operations are not coordinated by persisted workflow intent |
+| Legacy processor | **Still present** | Benchmark/evaluation callsites; no lease or external-write fence |
+| Legacy stale-recovery overlap | **Mitigated for automatic recovery** | Recovery now ignores lease-less PROCESSING rows; these require explicit administrative recovery. Legacy external writes still lack a fence |
+| Cross-store atomicity | **Unavailable** | PostgreSQL and Qdrant do not share a transaction |
+| Durable work queue | **Missing** | Processing is an in-process FastAPI background task |
+
+## Confirmed lifecycle hazards
+
+1. **Generation cleanup race:** deleting generation vectors and observing zero is not final if an earlier upsert can complete afterward. The helper is not a safe reconciler and remains unwired.
+2. **Document deletion partial failure:** Qdrant purge precedes SQL deletion. SQL failure can leave a document without vectors; local-file failure after SQL deletion can leave an orphan file. No durable intent/retry record coordinates these operations.
+3. **Late write after deletion:** an already-issued request can complete after the purge. SQL hydration prevents deleted SQL content from being returned, but orphan vectors can remain.
+4. **Lease boundary:** SQL tokens/leases fence guarded SQL transitions, not an external request that already passed a preflight check.
+5. **Legacy processing recovery limitation:** the legacy processor claims PROCESSING without an attempt token/lease and does not heartbeat during indexing. Timestamp-based recovery has been removed, preventing automatic reclaim of a potentially live legacy job. A crashed lease-less legacy job can now remain PROCESSING until an administrator explicitly resets it. The legacy path still has no external-write fence and remains limited to benchmark/evaluation callsites.
+
+Do not enable automatic cleanup or claim deletion is reconciled until deterministic delayed-write tests and an external-write/deletion fencing protocol establish the guarantee.
+
+## Next engineering order
+
+- [x] Add a focused active-generation deletion regression test using an in-memory Qdrant instance; verify generation vectors and SQL generation rows are removed while a second tenant's generation vector remains.
+- [ ] Reproduce late-write-after-cleanup and late-write-after-delete with controllable upsert barriers.
+- [ ] Specify and validate external-write/deletion fencing; handle timeout and accepted-but-unacknowledged operations explicitly.
+- [ ] Implement durable deletion intent/tombstone and retry checkpoints only after the fence and visibility contract are defined. Cover detail/list, retrieval, processing claims, and replacement.
+- [ ] Add durable abandoned-generation cleanup claims/reconciler with idempotent cleanup and explicit terminal/tombstone policy; prove it cannot race late writes.
+- [x] Disable timestamp-based stale reclaim for lease-less legacy PROCESSING rows; require explicit administrative recovery to avoid overlapping a live legacy indexer.
+- [ ] Add a lease/heartbeat and ownership-guarded external writes to the legacy path, or remove its remaining callsites; audit legacy callsites, document-wide operations, local storage cleanup, and migration downgrade/upgrade paths.
+- [ ] Add concurrency/failure tests; run full CI on the exact final SHA; review all code, migrations, and docs before completion.
+
+## Engineering changes
+- `8f62c488f9d4a9658d7d502ba77de1a1cfac1b1c` — fix active-generation deletion regression setup: explicitly enable SQLite foreign-key cascades in the test before asserting SQL generation rows are removed.
+- `c510b42c024e69988858d8be310a289dae8ead6e` — correct `docs/document-ingestion.md` to describe the generation-based API worker, legacy benchmark processor, active-generation version replacement behavior, and cleanup limitations.
+- `fdadaf66b888a18aab8bbb31f928577d7741ffbc` — flush the generation parent in the deletion-test fixture before inserting its chunk; SQLite FK enforcement exposed the missing fixture flush.
+
+- `16391b948ec353e8497d4eab4f79bf6b9967f414` — atomic legacy claim and refusal for generation-managed documents.
+- `a4289fa9d4e2991811004146c6474c77f33130fd` — regression test for abandoned-generation document entering legacy processor.
+- `e967f83d547808732d28417b4f8c044aeee18c06` — retrieval-integrity regression.
+- `bcc175d02d9202e584aae197fbbd768f1648899a` — dense retrieval identity/scope validation and tests.
+- `987c6b36354e1ce753259d7aad46d01d02c5d8e6` — lifecycle status/docs checkpoint.
+- `b5b560e5accc9a54b92caf36815895fda817a7e1` — regression test for document deletion purging active-generation vectors and SQL generation rows without touching another tenant's vectors; CI pending at this checkpoint.
+- `8bed023b7bd5ddad3a368c6f652e7cd3b843566e` — restrict stale recovery to explicit expired leases; lease-less legacy rows are no longer reclaimed by timestamp.
+- `9a0b83f781bec06c6e298574d3f085bac043c685` — add regression tests proving lease-less legacy and malformed token-without-lease rows remain PROCESSING rather than being reclaimed by timestamp.
+
+## CI verification
+
+- Runs [#410](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272860381)–[#412](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46273050424) failed (688 passed, 2 skipped, 1 failed each): the test expected SQL cascade deletion while SQLite foreign-key enforcement was disabled.
+- Runs [#413](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46665392036)–[#417](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46666750980) failed (688 passed, 2 skipped, 1 failed each): enabling FK enforcement exposed a fixture insertion-order issue (child generation chunk before parent generation). The test fixture now explicitly flushes the parent before inserting the child.
+- Run [#418](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667115002) passed on exact code/test SHA `fdadaf66b888a18aab8bbb31f928577d7741ffbc`: 689 passed, 2 skipped, 5 warnings in 125.20 seconds.
+- Run [#419](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667283482) passed on exact status-document SHA `9d9a60cc884d30ec508d743f277680e40dee835b`: 689 passed, 2 skipped, 5 warnings in 108.74 seconds. Dependency audit found no known vulnerabilities; byte-compilation and migrations completed.
+- Run [#420](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667309097) passed (689 passed, 2 skipped, 5 warnings in 110.19s) for the CI-link docs commit; [#421](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46667556769) passed (689 passed, 2 skipped, 5 warnings in 115.56s) for the status-doc commit. Both completed migrations, dependency audit (no known vulnerabilities), byte-compilation, and tests.
+- Run [#424](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46668676843) passed on exact docs SHA `cdddd17ad0055698992e7e1e6005aa41bc1549b6`: 689 passed, 2 skipped, 5 warnings in 121.88 seconds; PostgreSQL migrations, dependency audit, and byte-compilation completed.
+- Run [#425](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46899277681) passed on exact code/test SHA `9a0b83f781bec06c6e298574d3f085bac043c685`: 690 passed, 2 skipped, 5 warnings in 130.09 seconds; migrations, dependency audit, and byte-compilation completed.
+- Run [#428](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46899436759) passed on exact PR-head SHA `efe4b22e3ba080b0408c92db3fcb75a849e5b3fd`: 690 passed, 2 skipped, 5 warnings in 120.16 seconds; migrations, dependency audit, and byte-compilation completed.
+- Earlier passes: [#399](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46016882587) (685 passed), [#401](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46017324303) (687 passed), [#403](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46152993501) (688 passed), [#408](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46153463779) (688 passed), and [#409](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272630081) (688 passed), each with 2 skipped and 5 warnings.
+- No local tests were run. CI #425 validates the lease-less recovery code/tests, #428 validates the preceding PR head, and #430 validates the exact current PR head. Exact-SHA CI passing does not prove distributed lifecycle concurrency safety. NEXORA is not represented as production-ready.
+
+
+## 2026-12-04 follow-up source review
+
+- Rechecked the current PR metadata and source for document replacement/deletion, lease recovery, generation promotion, and abandoned-generation cleanup. PR #23 remains open and draft; current head is `def0d6b8ec87f6474fe7c55dbcdf739ebb077936`.
+- Confirmed document replacement intentionally preserves the previous active generation while the replacement is processed; it removes only legacy document-wide vectors/chunks before switching the stored file and status back to PENDING. Do not purge active-generation vectors during replacement.
+- Confirmed document deletion still performs Qdrant purge before SQL deletion/commit, then local-file deletion after SQL commit. This has partial-failure windows and no durable deletion intent. A delayed accepted Qdrant upsert can still recreate vectors after purge. No safe code-only patch was made because the repository has no verified external-write fencing/visibility contract or deterministic PostgreSQL+Qdrant concurrency harness.
+- Confirmed cleanup of failed generations remains an unsafe primitive for unattended use: a successful delete and zero-count observation cannot exclude a late in-flight upsert. The discovery function is not a durable claim/retry reconciler.
+- Run [#429](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46900415838) completed successfully on exact PR head `def0d6b8ec87f6474fe7c55dbcdf739ebb077936`: 690 passed, 2 skipped, 5 warnings. PostgreSQL migration step, dependency audit, byte-compilation, and pytest all succeeded. This is CI evidence, not proof of distributed lifecycle correctness.
+- No application-code changes were made in this follow-up: the remaining cross-store races cannot be safely repaired or validated through the available GitHub file-edit/CI path alone. Next required capability is a deterministic integration harness with controllable Qdrant upsert barriers and a disposable PostgreSQL/Qdrant pair, followed by a designed fencing/tombstone protocol and failure-injection tests.
+
+
+## 2026-12-05 automation checkpoint
+
+- Re-fetched PR #23 metadata and the complete changed-file list: PR remains open, draft, unmerged; branch `feat/document-processing-attempt-ownership`; head `087a95c1e6c9d5c02d6b80039215363eb2a64b1b`; 224 commits ahead and 0 behind `main`; 47 changed files (6,572 additions, 234 deletions).
+- Run [#430](https://github.com/Sujeet-Kona/NEXORA/actions/runs/47351055873) completed successfully on that exact head: 690 passed, 2 skipped, 5 warnings in 136.57 seconds. Job `test` completed all 21 steps, including PostgreSQL service initialization, migrations, `pip-audit`, byte-compilation, pytest, and artifact upload. The pytest log reports 690 passed / 2 skipped; Qdrant remote compatibility warnings and two `datetime.utcnow()` deprecation warnings remain.
+- Re-inspected `document_service.py`, `qdrant_repository.py`, recovery, generation worker, and the current lifecycle status. Confirmed deletion remains Qdrant purge -> SQL delete/commit -> local file deletion, without durable intent/retry; late accepted Qdrant writes can still recreate orphan vectors. Replacement correctly avoids purging active-generation vectors.
+- The PR description still contained stale validation text saying Run #429 was in progress and did not record Run #430. Corrected the lifecycle status and PR validation record in this checkpoint.
+- No application-code patch was made: the delayed-write guarantee still needs a controllable Qdrant upsert barrier and a defined visibility/fencing contract. Do not introduce a cleanup worker or deletion retry that can race un-fenced writes.
+
+- Run [#431](https://github.com/Sujeet-Kona/NEXORA/actions/runs/47526413267) was triggered for documentation commit `9d92619ef06735d9ddba3a6deda4a521cbc659e5`; it was still in progress at the time of this checkpoint.

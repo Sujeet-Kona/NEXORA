@@ -1,9 +1,9 @@
 # NEXORA document-processing lifecycle: current status
 
-**Reviewed:** 2026-12-04  
+**Reviewed:** 2026-12-05  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Current PR head at review:** `def0d6b8ec87f6474fe7c55dbcdf739ebb077936`  
+**Current PR head at review:** `087a95c1e6c9d5c02d6b80039215363eb2a64b1b`  
 **Latest code/test commit with terminal CI:** `9a0b83f781bec06c6e298574d3f085bac043c685`
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
@@ -85,7 +85,7 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Run [#425](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46899277681) passed on exact code/test SHA `9a0b83f781bec06c6e298574d3f085bac043c685`: 690 passed, 2 skipped, 5 warnings in 130.09 seconds; migrations, dependency audit, and byte-compilation completed.
 - Run [#428](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46899436759) passed on exact PR-head SHA `efe4b22e3ba080b0408c92db3fcb75a849e5b3fd`: 690 passed, 2 skipped, 5 warnings in 120.16 seconds; migrations, dependency audit, and byte-compilation completed.
 - Earlier passes: [#399](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46016882587) (685 passed), [#401](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46017324303) (687 passed), [#403](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46152993501) (688 passed), [#408](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46153463779) (688 passed), and [#409](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272630081) (688 passed), each with 2 skipped and 5 warnings.
-- No local tests were run. CI #425 validates the lease-less recovery code/tests and #428 validates the exact PR head before this status-document update. Exact-SHA CI passing does not prove distributed lifecycle concurrency safety. NEXORA is not represented as production-ready.
+- No local tests were run. CI #425 validates the lease-less recovery code/tests, #428 validates the preceding PR head, and #430 validates the exact current PR head. Exact-SHA CI passing does not prove distributed lifecycle concurrency safety. NEXORA is not represented as production-ready.
 
 
 ## 2026-12-04 follow-up source review
@@ -96,3 +96,12 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Confirmed cleanup of failed generations remains an unsafe primitive for unattended use: a successful delete and zero-count observation cannot exclude a late in-flight upsert. The discovery function is not a durable claim/retry reconciler.
 - Run [#429](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46900415838) completed successfully on exact PR head `def0d6b8ec87f6474fe7c55dbcdf739ebb077936`: 690 passed, 2 skipped, 5 warnings. PostgreSQL migration step, dependency audit, byte-compilation, and pytest all succeeded. This is CI evidence, not proof of distributed lifecycle correctness.
 - No application-code changes were made in this follow-up: the remaining cross-store races cannot be safely repaired or validated through the available GitHub file-edit/CI path alone. Next required capability is a deterministic integration harness with controllable Qdrant upsert barriers and a disposable PostgreSQL/Qdrant pair, followed by a designed fencing/tombstone protocol and failure-injection tests.
+
+
+## 2026-12-05 automation checkpoint
+
+- Re-fetched PR #23 metadata and the complete changed-file list: PR remains open, draft, unmerged; branch `feat/document-processing-attempt-ownership`; head `087a95c1e6c9d5c02d6b80039215363eb2a64b1b`; 224 commits ahead and 0 behind `main`; 47 changed files (6,572 additions, 234 deletions).
+- Run [#430](https://github.com/Sujeet-Kona/NEXORA/actions/runs/47351055873) completed successfully on that exact head: 690 passed, 2 skipped, 5 warnings in 136.57 seconds. Job `test` completed all 21 steps, including PostgreSQL service initialization, migrations, `pip-audit`, byte-compilation, pytest, and artifact upload. The pytest log reports 690 passed / 2 skipped; Qdrant remote compatibility warnings and two `datetime.utcnow()` deprecation warnings remain.
+- Re-inspected `document_service.py`, `qdrant_repository.py`, recovery, generation worker, and the current lifecycle status. Confirmed deletion remains Qdrant purge -> SQL delete/commit -> local file deletion, without durable intent/retry; late accepted Qdrant writes can still recreate orphan vectors. Replacement correctly avoids purging active-generation vectors.
+- The PR description still contained stale validation text saying Run #429 was in progress and did not record Run #430. Corrected the lifecycle status and PR validation record in this checkpoint.
+- No application-code patch was made: the delayed-write guarantee still needs a controllable Qdrant upsert barrier and a defined visibility/fencing contract. Do not introduce a cleanup worker or deletion retry that can race un-fenced writes.

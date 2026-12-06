@@ -1,9 +1,9 @@
 # NEXORA document-processing lifecycle: current status
 
-**Reviewed:** 2026-12-05  
+**Reviewed:** 2026-12-06  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Current PR head at review:** `9d92619ef06735d9ddba3a6deda4a521cbc659e5`  
+**Current PR head at review:** `dac382efc35c47905e980490707d0787dbd4e0b8`  
 **Latest code/test commit with terminal CI:** `9a0b83f781bec06c6e298574d3f085bac043c685`
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
@@ -85,7 +85,7 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Run [#425](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46899277681) passed on exact code/test SHA `9a0b83f781bec06c6e298574d3f085bac043c685`: 690 passed, 2 skipped, 5 warnings in 130.09 seconds; migrations, dependency audit, and byte-compilation completed.
 - Run [#428](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46899436759) passed on exact PR-head SHA `efe4b22e3ba080b0408c92db3fcb75a849e5b3fd`: 690 passed, 2 skipped, 5 warnings in 120.16 seconds; migrations, dependency audit, and byte-compilation completed.
 - Earlier passes: [#399](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46016882587) (685 passed), [#401](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46017324303) (687 passed), [#403](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46152993501) (688 passed), [#408](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46153463779) (688 passed), and [#409](https://github.com/Sujeet-Kona/NEXORA/actions/runs/46272630081) (688 passed), each with 2 skipped and 5 warnings.
-- No local tests were run. CI #425 validates the lease-less recovery code/tests, #428 validates the preceding PR head, and #430 validates the exact current PR head. Exact-SHA CI passing does not prove distributed lifecycle concurrency safety. NEXORA is not represented as production-ready.
+- No local tests were run. CI #425 validates the lease-less recovery code/tests, #428 validates a preceding PR head, #430 validates the 2026-12-05 head, and #432 validates the 2026-12-05 documentation head. Exact-SHA CI passing does not prove distributed lifecycle concurrency safety. NEXORA is not represented as production-ready.
 
 
 ## 2026-12-04 follow-up source review
@@ -107,3 +107,12 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - No application-code patch was made: the delayed-write guarantee still needs a controllable Qdrant upsert barrier and a defined visibility/fencing contract. Do not introduce a cleanup worker or deletion retry that can race un-fenced writes.
 
 - Run [#431](https://github.com/Sujeet-Kona/NEXORA/actions/runs/47526413267) was triggered for documentation commit `9d92619ef06735d9ddba3a6deda4a521cbc659e5`; it was still in progress at the time of this checkpoint.
+
+## 2026-12-06 automation checkpoint
+
+- Re-fetched PR #23: remains open, draft, and unmerged; base `main`; head branch `feat/document-processing-attempt-ownership`; exact head `dac382efc35c47905e980490707d0787dbd4e0b8`. PR metadata reports 226 commits ahead, 0 behind, 47 changed files, 6,583 additions, and 234 deletions.
+- Run [#432](https://github.com/Sujeet-Kona/NEXORA/actions/runs/47526438841) completed successfully on that exact head. The single `test` job completed all 21 steps: PostgreSQL 17 container initialization, checkout, Python setup, dependency installation, migrations, `pip-audit`, byte-compilation, pytest, artifact upload, and cleanup. Job logs show the test step passed; pytest count is inherited from the prior exact-head record and should not be inferred where this log excerpt does not expose its summary.
+- Re-reviewed deletion, replacement, recovery, generation cleanup, and Qdrant generation upsert/delete. Confirmed deletion remains Qdrant purge -> SQL delete/commit -> local file removal; partial failure and late accepted-upsert windows remain. Replacement correctly avoids deleting active-generation vectors.
+- Confirmed failed-generation cleanup still performs external delete and exact count verification while SQL locks are held, but that cannot fence an already accepted delayed upsert. Abandoned candidate listing remains discovery-only; no durable claim/retry state exists.
+- No application-code change was made: available GitHub editing/Actions path does not provide a controllable Qdrant upsert barrier or an independently verified PostgreSQL+Qdrant race harness. Adding a retry worker before write fencing would be unsafe.
+- Next required work: deterministic delayed-upsert tests, explicit tombstone/write visibility semantics, fencing that prevents stale workers from recreating deleted generations, then durable deletion intent and abandoned-generation reconciliation. Continue to preserve the previous active generation during version replacement.

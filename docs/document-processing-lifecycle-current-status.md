@@ -1,10 +1,10 @@
 # NEXORA document-processing lifecycle: current status
 
-**Reviewed:** 2026-12-06  
+**Reviewed:** 2026-12-07  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Current PR head at review:** `dac382efc35c47905e980490707d0787dbd4e0b8`  
-**Latest code/test commit with terminal CI:** `9a0b83f781bec06c6e298574d3f085bac043c685`
+**Current PR head at review:** `5fac16db4827392bd9c2900c94bf913faeae6a0b`  
+**Latest exact-PR-head CI commit:** `5fac16db4827392bd9c2900c94bf913faeae6a0b` (Run #433; 690 passed, 2 skipped, 5 warnings)
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
 
@@ -116,3 +116,13 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Confirmed failed-generation cleanup still performs external delete and exact count verification while SQL locks are held, but that cannot fence an already accepted delayed upsert. Abandoned candidate listing remains discovery-only; no durable claim/retry state exists.
 - No application-code change was made: available GitHub editing/Actions path does not provide a controllable Qdrant upsert barrier or an independently verified PostgreSQL+Qdrant race harness. Adding a retry worker before write fencing would be unsafe.
 - Next required work: deterministic delayed-upsert tests, explicit tombstone/write visibility semantics, fencing that prevents stale workers from recreating deleted generations, then durable deletion intent and abandoned-generation reconciliation. Continue to preserve the previous active generation during version replacement.
+
+
+## 2026-12-07 continuation checkpoint
+
+- Re-fetched PR #23 metadata and changed-file inventory. PR remains open, draft, and unmerged; base `main`; head branch `feat/document-processing-attempt-ownership`; exact head before this documentation correction: `5fac16db4827392bd9c2900c94bf913faeae6a0b`; 227 commits ahead, 0 behind, 47 changed files (6,592 additions, 234 deletions).
+- Run [#433](https://github.com/Sujeet-Kona/NEXORA/actions/runs/47659615057) passed on that exact head. Job `test` completed all 21 steps, including PostgreSQL 17 initialization, migrations, dependency installation, `pip-audit`, backend byte-compilation, pytest, and artifact upload. Job log confirms 690 passed, 2 skipped, 5 warnings in 135.59 seconds. No local tests were run.
+- Re-reviewed `document_service.py`, generation processing, stale recovery, generation repository, Qdrant repository, deletion tests, and generation-processing tests. Confirmed deletion remains Qdrant purge -> SQL deletion/commit -> local-file deletion. A delayed accepted Qdrant upsert can still complete after purge; SQL row locking and attempt leases do not cancel an external request already accepted by Qdrant.
+- Confirmed generation readiness and promotion are guarded by current SQL attempt/lease ownership and the document row lock, but this does not establish a cross-store write fence. Cleanup discovery remains read-only; cleanup claims/retries and durable deletion intent remain absent.
+- Corrected the top-level review SHA and exact-head CI record in this document. This commit is documentation-only and will trigger a new CI run; do not treat Run #433 as validation of the new documentation commit.
+- No application-code change was made in this checkpoint. The available GitHub Actions workflow starts PostgreSQL 17 but does not start a Qdrant service or expose a controllable accepted-but-delayed upsert barrier. The existing in-memory Qdrant tests are not sufficient to prove that distributed race. Next code milestone remains a Qdrant-backed deterministic barrier harness and a specified fencing/tombstone protocol before durable cleanup/deletion retries are implemented.

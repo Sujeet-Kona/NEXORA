@@ -181,6 +181,7 @@ class QdrantRepository:
             self.client.delete(
                 collection_name=settings.qdrant_collection,
                 wait=True,
+                ordering="strong",
                 points_selector=models.FilterSelector(
                     filter=models.Filter(
                         must=[
@@ -217,6 +218,7 @@ class QdrantRepository:
             self.client.delete(
                 collection_name=settings.qdrant_collection,
                 wait=True,
+                ordering="strong",
                 points_selector=models.FilterSelector(
                     filter=models.Filter(
                         must=[
@@ -363,6 +365,7 @@ class QdrantRepository:
             self.client.upsert(
                 collection_name=settings.qdrant_collection,
                 wait=True,
+                ordering="strong",
                 points=points,
             )
         _do()

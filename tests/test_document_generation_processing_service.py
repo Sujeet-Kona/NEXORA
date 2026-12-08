@@ -50,6 +50,17 @@ class _VectorRepository:
     def list_generation_chunk_indexes(self, **scope):
         return sorted(record[4] for record in self.records)
 
+    def delete_generation_chunks(self, generation_id, document_id, organization_id):
+        self.records = [
+            record
+            for record in self.records
+            if not (
+                record[0] == generation_id
+                and record[2] == organization_id
+                and record[3] == document_id
+            )
+        ]
+
 
 class _Embeddings:
     def embed_documents(self, texts):
@@ -142,6 +153,40 @@ def test_generation_processing_failure_preserves_no_active_generation(
     assert document.active_generation_id is None
     assert document.processing_attempt_id is None
     assert failed_generation.status == "failed"
+
+
+def test_late_qdrant_upsert_is_compensated_after_lease_loss(db, monkeypatch):
+    document = _pending_document(db, "generation-worker-late-upsert@example.com")
+    _stub_extraction(monkeypatch)
+    vectors = _VectorRepository()
+    renew_calls = 0
+
+    def lose_ownership_while_upsert_is_in_flight(*args, **kwargs):
+        nonlocal renew_calls
+        renew_calls += 1
+        # The fifth renewal is the post-upsert ownership check. Simulate a
+        # competing recovery/claim while the synchronous Qdrant call is active.
+        return renew_calls < 5
+
+    monkeypatch.setattr(
+        "backend.services.document_generation_processing_service._renew",
+        lose_ownership_while_upsert_is_in_flight,
+    )
+
+    result = process_document_generation(
+        db, document.id, _Embeddings(), vectors
+    )
+
+    generation = (
+        db.query(DocumentProcessingGeneration)
+        .filter(DocumentProcessingGeneration.document_id == document.id)
+        .one()
+    )
+    assert result is False
+    assert renew_calls == 5
+    assert generation.status == "abandoned"
+    assert document.active_generation_id is None
+    assert vectors.records == []
 
 
 def test_generation_processing_does_not_claim_ready_document(db):

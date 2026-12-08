@@ -196,6 +196,17 @@ def process_document_generation(
                 qdrant_repository.upsert_generation_chunks(
                     records[upsert_start:upsert_start + settings.qdrant_upsert_batch_size]
                 )
+                # A preflight lease check cannot fence a request that completes
+                # after ownership changes. Re-check after the synchronous Qdrant
+                # write and compensate only after that request has returned.
+                if not _renew(db, document_id, attempt_id):
+                    _abandon_staging_if_owned_by_attempt(
+                        db, generation_id, document_id, organization_id, attempt_id
+                    )
+                    qdrant_repository.delete_generation_chunks(
+                        generation_id, document_id, organization_id
+                    )
+                    return False
 
         if not _renew(db, document_id, attempt_id):
             _abandon_staging_if_owned_by_attempt(

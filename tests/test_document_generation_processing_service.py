@@ -568,7 +568,9 @@ def test_generation_index_parity_failure_finalizes_owned_attempt(
     assert document.processing_attempt_id is None
     assert document.processing_lease_expires_at is None
     assert generation.status == "failed"
-    assert len(vectors.records) == 2
+    # The upserts returned successfully, so a failed readiness check can
+    # safely compensate the inactive candidate instead of retaining vectors.
+    assert vectors.records == []
 
 
 

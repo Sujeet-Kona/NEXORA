@@ -189,6 +189,37 @@ def test_late_qdrant_upsert_is_compensated_after_lease_loss(db, monkeypatch):
     assert vectors.records == []
 
 
+def test_lease_loss_compensation_preserves_other_generation_and_tenant_vectors(
+    db, monkeypatch,
+):
+    document = _pending_document(db, "generation-worker-scoped-cleanup@example.com")
+    _stub_extraction(monkeypatch)
+    vectors = _VectorRepository()
+    sibling_records = [
+        ("sibling-generation", [1.0], document.organization_id, document.id, 90, 1),
+        ("other-tenant-generation", [1.0], document.organization_id + 1, document.id + 1, 91, 1),
+    ]
+    vectors.records.extend(sibling_records)
+    renew_calls = 0
+
+    def lose_ownership_after_upsert(*args, **kwargs):
+        nonlocal renew_calls
+        renew_calls += 1
+        return renew_calls < 5
+
+    monkeypatch.setattr(
+        "backend.services.document_generation_processing_service._renew",
+        lose_ownership_after_upsert,
+    )
+
+    result = process_document_generation(
+        db, document.id, _Embeddings(), vectors
+    )
+
+    assert result is False
+    assert vectors.records == sibling_records
+
+
 def test_lease_loss_before_later_embedding_batch_cleans_prior_vectors(
     db, monkeypatch,
 ):

@@ -515,11 +515,13 @@ def list_abandoned_generation_cleanup_candidates(
     db: Session,
     limit: int = 100,
 ) -> list[DocumentProcessingGeneration]:
-    """List inactive abandoned generations for a future cleanup reconciler.
+    """List inactive abandoned or failed generations for a future reconciler.
 
-    This is discovery only: it does not lock rows, delete artifacts, or
-    claim cleanup ownership. A cleanup worker must introduce a durable claim
-    and stale-worker write fencing before performing external deletion.
+    Failed candidates are included because best-effort cleanup can fail after
+    the generation has been safely retired. This is discovery only: it does not
+    lock rows, delete artifacts, or claim cleanup ownership. A cleanup worker
+    must introduce durable claims and stale-worker write fencing before
+    performing external deletion.
     """
     if limit <= 0:
         return []
@@ -531,7 +533,7 @@ def list_abandoned_generation_cleanup_candidates(
             Document.id == DocumentProcessingGeneration.document_id,
         )
         .filter(
-            DocumentProcessingGeneration.status == "abandoned",
+            DocumentProcessingGeneration.status.in_(("abandoned", "failed")),
             # Enforce tenant consistency across the joined document and generation.
             Document.organization_id
             == DocumentProcessingGeneration.organization_id,

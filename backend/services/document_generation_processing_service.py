@@ -77,6 +77,36 @@ def _abandon_staging_if_owned_by_attempt(
         )
 
 
+def _abandon_and_delete_generation_vectors(
+    db: Session,
+    generation_id: str | None,
+    document_id: int,
+    organization_id: int | None,
+    attempt_id: str,
+    qdrant_repository: QdrantRepository,
+) -> None:
+    """Retire this attempt's inactive generation and compensate completed writes.
+
+    Call only after the synchronous Qdrant request has returned. This is
+    best-effort compensation, not durable reconciliation for process death or
+    requests with uncertain server-side completion.
+    """
+    _abandon_staging_if_owned_by_attempt(
+        db, generation_id, document_id, organization_id, attempt_id
+    )
+    if generation_id is None or organization_id is None:
+        return
+    try:
+        qdrant_repository.delete_generation_chunks(
+            generation_id, document_id, organization_id
+        )
+    except Exception:
+        logger.exception(
+            "Failed to compensate abandoned generation vectors",
+            extra={"document_id": document_id, "generation_id": generation_id},
+        )
+
+
 def process_document_generation(
     db: Session,
     document_id: int,
@@ -160,16 +190,18 @@ def process_document_generation(
             db.rollback()
             if _owned(db, document_id, attempt_id):
                 raise RuntimeError("Could not stage generation chunks")
-            _abandon_staging_if_owned_by_attempt(
-                db, generation_id, document_id, organization_id, attempt_id
+            _abandon_and_delete_generation_vectors(
+                db, generation_id, document_id, organization_id,
+                attempt_id, qdrant_repository,
             )
             return False
         db.commit()
 
         for batch_start in range(0, len(staged), settings.embedding_batch_size):
             if not _renew(db, document_id, attempt_id):
-                _abandon_staging_if_owned_by_attempt(
-                    db, generation_id, document_id, organization_id, attempt_id
+                _abandon_and_delete_generation_vectors(
+                    db, generation_id, document_id, organization_id,
+                    attempt_id, qdrant_repository,
                 )
                 return False
             batch = staged[batch_start:batch_start + settings.embedding_batch_size]
@@ -189,8 +221,9 @@ def process_document_generation(
             ]
             for upsert_start in range(0, len(records), settings.qdrant_upsert_batch_size):
                 if not _renew(db, document_id, attempt_id):
-                    _abandon_staging_if_owned_by_attempt(
-                        db, generation_id, document_id, organization_id, attempt_id
+                    _abandon_and_delete_generation_vectors(
+                        db, generation_id, document_id, organization_id,
+                        attempt_id, qdrant_repository,
                     )
                     return False
                 qdrant_repository.upsert_generation_chunks(
@@ -200,17 +233,16 @@ def process_document_generation(
                 # after ownership changes. Re-check after the synchronous Qdrant
                 # write and compensate only after that request has returned.
                 if not _renew(db, document_id, attempt_id):
-                    _abandon_staging_if_owned_by_attempt(
-                        db, generation_id, document_id, organization_id, attempt_id
-                    )
-                    qdrant_repository.delete_generation_chunks(
-                        generation_id, document_id, organization_id
+                    _abandon_and_delete_generation_vectors(
+                        db, generation_id, document_id, organization_id,
+                        attempt_id, qdrant_repository,
                     )
                     return False
 
         if not _renew(db, document_id, attempt_id):
-            _abandon_staging_if_owned_by_attempt(
-                db, generation_id, document_id, organization_id, attempt_id
+            _abandon_and_delete_generation_vectors(
+                db, generation_id, document_id, organization_id,
+                attempt_id, qdrant_repository,
             )
             return False
 
@@ -226,8 +258,9 @@ def process_document_generation(
             db.rollback()
             if _owned(db, document_id, attempt_id):
                 raise RuntimeError("Staging generation failed readiness or promotion")
-            _abandon_staging_if_owned_by_attempt(
-                db, generation_id, document_id, organization_id, attempt_id
+            _abandon_and_delete_generation_vectors(
+                db, generation_id, document_id, organization_id,
+                attempt_id, qdrant_repository,
             )
             return False
         # Promotion performs READY and clears the attempt token in this SQL

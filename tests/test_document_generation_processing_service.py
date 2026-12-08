@@ -2,12 +2,17 @@ from types import SimpleNamespace
 import pytest
 
 from backend.core.config import settings
-from backend.db.models import DocumentProcessingGeneration, DocumentStatus
+from backend.db.models import (
+    DocumentGenerationChunk,
+    DocumentProcessingGeneration,
+    DocumentStatus,
+)
 from backend.repositories.document_generation_repository import (
     create_staging_generation,
     get_active_generation_chunks,
     promote_staging_generation,
     replace_staging_generation_chunks,
+    list_abandoned_generation_cleanup_candidates,
 )
 from backend.repositories.document_repository import claim_document_processing_attempt
 from backend.repositories.document_repository import create_document
@@ -39,17 +44,28 @@ def _pending_document(db, email):
 
 
 class _VectorRepository:
-    def __init__(self, fail_upsert=False):
+    def __init__(self, fail_upsert=False, fail_after_accept=False):
         self.records = []
         self.fail_upsert = fail_upsert
+        self.fail_after_accept = fail_after_accept
 
     def upsert_generation_chunks(self, records):
         if self.fail_upsert:
             raise RuntimeError("Qdrant write failed")
         self.records.extend(records)
+        if self.fail_after_accept:
+            raise RuntimeError("Qdrant response was lost after accepting the write")
 
     def list_generation_chunk_indexes(self, **scope):
         return sorted(record[4] for record in self.records)
+
+    def count_generation_chunks(self, generation_id, document_id, organization_id):
+        return sum(
+            record[0] == generation_id
+            and record[2] == organization_id
+            and record[3] == document_id
+            for record in self.records
+        )
 
     def delete_generation_chunks(self, generation_id, document_id, organization_id):
         self.records = [
@@ -153,7 +169,78 @@ def test_generation_processing_failure_preserves_no_active_generation(
     assert document.status == DocumentStatus.FAILED
     assert document.active_generation_id is None
     assert document.processing_attempt_id is None
-    assert failed_generation.status == "failed"
+    # The upsert raised, so Qdrant may have accepted it despite the client
+    # error. Keep the generation eligible for reconciliation; do not assume
+    # the failed request wrote nothing.
+    assert failed_generation.status == "abandoned"
+    assert vectors.records == []
+    assert failed_generation.id in {
+        candidate.id
+        for candidate in list_abandoned_generation_cleanup_candidates(db)
+    }
+
+
+def test_qdrant_timeout_after_acceptance_is_not_compensated_optimistically(
+    db, monkeypatch,
+):
+    document = _pending_document(db, "generation-worker-uncertain-write@example.com")
+    _stub_extraction(monkeypatch)
+    vectors = _VectorRepository(fail_after_accept=True)
+
+    result = process_document_generation(
+        db, document.id, _Embeddings(), vectors
+    )
+
+    generation = (
+        db.query(DocumentProcessingGeneration)
+        .filter(DocumentProcessingGeneration.document_id == document.id)
+        .one()
+    )
+    assert result is False
+    assert generation.status == "abandoned"
+    assert len(vectors.records) == 2
+    assert generation.id in {
+        candidate.id
+        for candidate in list_abandoned_generation_cleanup_candidates(db)
+    }
+
+
+def test_completed_qdrant_writes_are_cleaned_when_later_embedding_fails(
+    db, monkeypatch,
+):
+    document = _pending_document(db, "generation-worker-safe-cleanup@example.com")
+    _stub_extraction(monkeypatch)
+    monkeypatch.setattr(settings, "embedding_batch_size", 1)
+    vectors = _VectorRepository()
+
+    class _FailSecondBatch:
+        def __init__(self):
+            self.calls = 0
+
+        def embed_documents(self, texts):
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("embedding batch failed")
+            return [[0.1] * settings.embedding_dimension for _ in texts]
+
+    result = process_document_generation(
+        db, document.id, _FailSecondBatch(), vectors
+    )
+
+    generation = (
+        db.query(DocumentProcessingGeneration)
+        .filter(DocumentProcessingGeneration.document_id == document.id)
+        .one()
+    )
+    assert result is False
+    assert generation.status == "failed"
+    assert vectors.records == []
+    assert (
+        db.query(DocumentGenerationChunk)
+        .filter(DocumentGenerationChunk.generation_id == generation.id)
+        .count()
+        == 0
+    )
 
 
 def test_late_qdrant_upsert_is_compensated_after_lease_loss(db, monkeypatch):

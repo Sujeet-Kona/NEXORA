@@ -44,10 +44,16 @@ def _pending_document(db, email):
 
 
 class _VectorRepository:
-    def __init__(self, fail_upsert=False, fail_after_accept=False):
+    def __init__(
+        self,
+        fail_upsert=False,
+        fail_after_accept=False,
+        fail_delete=False,
+    ):
         self.records = []
         self.fail_upsert = fail_upsert
         self.fail_after_accept = fail_after_accept
+        self.fail_delete = fail_delete
 
     def upsert_generation_chunks(self, records):
         if self.fail_upsert:
@@ -68,6 +74,8 @@ class _VectorRepository:
         )
 
     def delete_generation_chunks(self, generation_id, document_id, organization_id):
+        if self.fail_delete:
+            raise RuntimeError("Qdrant delete failed")
         self.records = [
             record
             for record in self.records
@@ -241,6 +249,42 @@ def test_completed_qdrant_writes_are_cleaned_when_later_embedding_fails(
         .count()
         == 0
     )
+
+
+def test_failed_generation_with_delete_failure_remains_discoverable(
+    db, monkeypatch,
+):
+    document = _pending_document(db, "generation-worker-cleanup-retry@example.com")
+    _stub_extraction(monkeypatch)
+    monkeypatch.setattr(settings, "embedding_batch_size", 1)
+    vectors = _VectorRepository(fail_delete=True)
+
+    class _FailSecondBatch:
+        def __init__(self):
+            self.calls = 0
+
+        def embed_documents(self, texts):
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("embedding batch failed")
+            return [[0.1] * settings.embedding_dimension for _ in texts]
+
+    result = process_document_generation(
+        db, document.id, _FailSecondBatch(), vectors
+    )
+
+    generation = (
+        db.query(DocumentProcessingGeneration)
+        .filter(DocumentProcessingGeneration.document_id == document.id)
+        .one()
+    )
+    assert result is False
+    assert generation.status == "failed"
+    assert len(vectors.records) == 1
+    assert generation.id in {
+        candidate.id
+        for candidate in list_abandoned_generation_cleanup_candidates(db)
+    }
 
 
 def test_late_qdrant_upsert_is_compensated_after_lease_loss(db, monkeypatch):

@@ -2,8 +2,8 @@
 
 The legacy processor remains available for compatibility, but this service never
 mutates legacy chunks or active vectors while a new document generation is built.
-Failed candidate artifacts are intentionally retained for a future fenced
-reconciler; cleanup is unsafe while external vector writes may still be in flight.
+Candidates with uncertain external writes are retained for a future fenced
+reconciler; in-process compensation is limited to writes known to have returned.
 """
 
 import logging
@@ -13,12 +13,13 @@ from sqlalchemy.orm import Session
 from backend.core.config import settings
 from backend.core.exceptions import DocumentExtractionError, EmptyDocumentTextError
 from backend.core.logging import LOGGER_NAME
-from backend.db.models import DocumentStatus
+from backend.db.models import Document, DocumentProcessingGeneration, DocumentStatus
 from backend.repositories.document_generation_repository import (
     create_staging_generation,
     promote_staging_generation_with_vector_readiness,
     replace_staging_generation_chunks,
     retire_failed_staging_generation,
+    cleanup_failed_generation_artifacts,
     abandon_staging_generation,
 )
 from backend.repositories.document_repository import (
@@ -58,10 +59,10 @@ def _abandon_staging_if_owned_by_attempt(
     document_id: int,
     organization_id: int | None,
     attempt_id: str,
-) -> None:
-    """Best-effort SQL retirement of a stale attempt's inactive staging row."""
+) -> bool:
+    """Confirm an inactive generation is abandoned before external deletion."""
     if generation_id is None or organization_id is None:
-        return
+        return False
     try:
         if abandon_staging_generation(
             db, generation_id, document_id, organization_id, attempt_id
@@ -69,10 +70,65 @@ def _abandon_staging_if_owned_by_attempt(
             db.commit()
         else:
             db.rollback()
+
+        # A failed/rolled-back retirement must never be followed by a vector
+        # delete. Also accept an already-abandoned row so retries are idempotent,
+        # but explicitly prove that the document does not point to this generation.
+        abandoned_inactive = (
+            db.query(DocumentProcessingGeneration.id)
+            .join(
+                Document,
+                Document.id == DocumentProcessingGeneration.document_id,
+            )
+            .filter(
+                DocumentProcessingGeneration.id == generation_id,
+                DocumentProcessingGeneration.document_id == document_id,
+                DocumentProcessingGeneration.organization_id == organization_id,
+                DocumentProcessingGeneration.attempt_id == attempt_id,
+                DocumentProcessingGeneration.status == "abandoned",
+                Document.id == document_id,
+                Document.organization_id == organization_id,
+                Document.active_generation_id.is_distinct_from(generation_id),
+            )
+            .first()
+            is not None
+        )
+        db.rollback()
+        return abandoned_inactive
     except Exception:
         db.rollback()
         logger.exception(
-            "Failed to abandon stale staging generation",
+            "Failed to confirm abandoned inactive staging generation",
+            extra={"document_id": document_id, "generation_id": generation_id},
+        )
+        return False
+
+
+def _abandon_and_delete_generation_vectors(
+    db: Session,
+    generation_id: str | None,
+    document_id: int,
+    organization_id: int | None,
+    attempt_id: str,
+    qdrant_repository: QdrantRepository,
+) -> None:
+    """Retire this attempt's inactive generation and compensate completed writes.
+
+    Call only after the synchronous Qdrant request has returned. This is
+    best-effort compensation, not durable reconciliation for process death or
+    requests with uncertain server-side completion.
+    """
+    if not _abandon_staging_if_owned_by_attempt(
+        db, generation_id, document_id, organization_id, attempt_id
+    ):
+        return
+    try:
+        qdrant_repository.delete_generation_chunks(
+            generation_id, document_id, organization_id
+        )
+    except Exception:
+        logger.exception(
+            "Failed to compensate abandoned generation vectors",
             extra={"document_id": document_id, "generation_id": generation_id},
         )
 
@@ -94,6 +150,10 @@ def process_document_generation(
     generation_id = None
     organization_id = None
     document = None
+    # True only while a Qdrant upsert has been issued but has not returned.
+    # If the call raises, server-side completion is uncertain and vectors must
+    # be retained for a later reconciler rather than deleted optimistically.
+    qdrant_write_in_flight = False
     try:
         from backend.db.models import Document
 
@@ -160,16 +220,18 @@ def process_document_generation(
             db.rollback()
             if _owned(db, document_id, attempt_id):
                 raise RuntimeError("Could not stage generation chunks")
-            _abandon_staging_if_owned_by_attempt(
-                db, generation_id, document_id, organization_id, attempt_id
+            _abandon_and_delete_generation_vectors(
+                db, generation_id, document_id, organization_id,
+                attempt_id, qdrant_repository,
             )
             return False
         db.commit()
 
         for batch_start in range(0, len(staged), settings.embedding_batch_size):
             if not _renew(db, document_id, attempt_id):
-                _abandon_staging_if_owned_by_attempt(
-                    db, generation_id, document_id, organization_id, attempt_id
+                _abandon_and_delete_generation_vectors(
+                    db, generation_id, document_id, organization_id,
+                    attempt_id, qdrant_repository,
                 )
                 return False
             batch = staged[batch_start:batch_start + settings.embedding_batch_size]
@@ -189,17 +251,30 @@ def process_document_generation(
             ]
             for upsert_start in range(0, len(records), settings.qdrant_upsert_batch_size):
                 if not _renew(db, document_id, attempt_id):
-                    _abandon_staging_if_owned_by_attempt(
-                        db, generation_id, document_id, organization_id, attempt_id
+                    _abandon_and_delete_generation_vectors(
+                        db, generation_id, document_id, organization_id,
+                        attempt_id, qdrant_repository,
                     )
                     return False
+                qdrant_write_in_flight = True
                 qdrant_repository.upsert_generation_chunks(
                     records[upsert_start:upsert_start + settings.qdrant_upsert_batch_size]
                 )
+                qdrant_write_in_flight = False
+                # A preflight lease check cannot fence a request that completes
+                # after ownership changes. Re-check after the synchronous Qdrant
+                # write and compensate only after that request has returned.
+                if not _renew(db, document_id, attempt_id):
+                    _abandon_and_delete_generation_vectors(
+                        db, generation_id, document_id, organization_id,
+                        attempt_id, qdrant_repository,
+                    )
+                    return False
 
         if not _renew(db, document_id, attempt_id):
-            _abandon_staging_if_owned_by_attempt(
-                db, generation_id, document_id, organization_id, attempt_id
+            _abandon_and_delete_generation_vectors(
+                db, generation_id, document_id, organization_id,
+                attempt_id, qdrant_repository,
             )
             return False
 
@@ -215,8 +290,9 @@ def process_document_generation(
             db.rollback()
             if _owned(db, document_id, attempt_id):
                 raise RuntimeError("Staging generation failed readiness or promotion")
-            _abandon_staging_if_owned_by_attempt(
-                db, generation_id, document_id, organization_id, attempt_id
+            _abandon_and_delete_generation_vectors(
+                db, generation_id, document_id, organization_id,
+                attempt_id, qdrant_repository,
             )
             return False
         # Promotion performs READY and clears the attempt token in this SQL
@@ -243,24 +319,55 @@ def process_document_generation(
     except Exception as exc:
         db.rollback()
         if generation_id is not None and organization_id is not None:
-            try:
-                retired = retire_failed_staging_generation(
-                    db,
-                    generation_id,
-                    document_id,
-                    organization_id,
-                    attempt_id,
+            if qdrant_write_in_flight:
+                # The Qdrant request may have been accepted despite a client
+                # timeout/error. Persist cleanup eligibility, but do not delete:
+                # a delayed write could otherwise recreate vectors after purge.
+                _abandon_staging_if_owned_by_attempt(
+                    db, generation_id, document_id, organization_id, attempt_id
                 )
-                if retired:
-                    db.commit()
-                else:
+            else:
+                try:
+                    retired = retire_failed_staging_generation(
+                        db,
+                        generation_id,
+                        document_id,
+                        organization_id,
+                        attempt_id,
+                    )
+                    if retired:
+                        db.commit()
+                        cleaned = cleanup_failed_generation_artifacts(
+                            db,
+                            generation_id,
+                            document_id,
+                            organization_id,
+                            attempt_id,
+                            qdrant_repository,
+                        )
+                        if cleaned:
+                            db.commit()
+                        else:
+                            db.rollback()
+                    else:
+                        db.rollback()
+                        # No external request is outstanding: all prior
+                        # synchronous upserts returned, so scoped compensation
+                        # is safe even if this worker has since lost its lease.
+                        _abandon_and_delete_generation_vectors(
+                            db,
+                            generation_id,
+                            document_id,
+                            organization_id,
+                            attempt_id,
+                            qdrant_repository,
+                        )
+                except Exception:
                     db.rollback()
-            except Exception:
-                db.rollback()
-                logger.exception(
-                    "Failed to retire candidate generation",
-                    extra={"document_id": document_id, "generation_id": generation_id},
-                )
+                    logger.exception(
+                        "Failed to retire or clean candidate generation",
+                        extra={"document_id": document_id, "generation_id": generation_id},
+                    )
         # Never change state after ownership/lease loss. Failure finalization
         # itself is guarded by the same token and expiry.
         finalized = finalize_document_processing_attempt(

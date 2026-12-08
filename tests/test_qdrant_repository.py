@@ -816,3 +816,51 @@ def test_delete_legacy_document_chunks_preserves_generation_vectors(repository):
     assert legacy.points == []
     assert len(generated.points) == 1
     assert generated.points[0].payload["generation_id"] == generation
+
+def test_all_document_vector_mutations_request_strong_write_ordering(
+    repository, qdrant, monkeypatch
+):
+    vector = [1.0] + [0.0] * 1023
+    generation = "abababab-abab-4bab-8bab-abababababab"
+    observed = []
+    original_upsert = qdrant.upsert
+    original_delete = qdrant.delete
+
+    def capture_upsert(**kwargs):
+        observed.append(("upsert", kwargs.get("ordering")))
+        return original_upsert(**kwargs)
+
+    def capture_delete(**kwargs):
+        observed.append(("delete", kwargs.get("ordering")))
+        return original_delete(**kwargs)
+
+    monkeypatch.setattr(qdrant, "upsert", capture_upsert)
+    monkeypatch.setattr(qdrant, "delete", capture_delete)
+
+    repository.upsert_chunks(
+        [(301, vector, 31, 301, 0, 1)]
+    )
+    repository.delete_document_chunks(
+        document_id=301,
+        organization_id=31,
+    )
+    repository.upsert_generation_chunks(
+        [(generation, vector, 31, 301, 0, 1)]
+    )
+    repository.delete_generation_chunks(
+        generation_id=generation,
+        document_id=301,
+        organization_id=31,
+    )
+    repository.delete_legacy_document_chunks(
+        document_id=301,
+        organization_id=31,
+    )
+
+    assert observed == [
+        ("upsert", "strong"),
+        ("delete", "strong"),
+        ("upsert", "strong"),
+        ("delete", "strong"),
+        ("delete", "strong"),
+    ]

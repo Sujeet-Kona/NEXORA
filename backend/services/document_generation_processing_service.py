@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from backend.core.config import settings
 from backend.core.exceptions import DocumentExtractionError, EmptyDocumentTextError
 from backend.core.logging import LOGGER_NAME
-from backend.db.models import DocumentStatus
+from backend.db.models import Document, DocumentProcessingGeneration, DocumentStatus
 from backend.repositories.document_generation_repository import (
     create_staging_generation,
     promote_staging_generation_with_vector_readiness,
@@ -58,10 +58,10 @@ def _abandon_staging_if_owned_by_attempt(
     document_id: int,
     organization_id: int | None,
     attempt_id: str,
-) -> None:
-    """Best-effort SQL retirement of a stale attempt's inactive staging row."""
+) -> bool:
+    """Confirm an inactive generation is abandoned before external deletion."""
     if generation_id is None or organization_id is None:
-        return
+        return False
     try:
         if abandon_staging_generation(
             db, generation_id, document_id, organization_id, attempt_id
@@ -69,12 +69,38 @@ def _abandon_staging_if_owned_by_attempt(
             db.commit()
         else:
             db.rollback()
+
+        # A failed/rolled-back retirement must never be followed by a vector
+        # delete. Also accept an already-abandoned row so retries are idempotent,
+        # but explicitly prove that the document does not point to this generation.
+        abandoned_inactive = (
+            db.query(DocumentProcessingGeneration.id)
+            .join(
+                Document,
+                Document.id == DocumentProcessingGeneration.document_id,
+            )
+            .filter(
+                DocumentProcessingGeneration.id == generation_id,
+                DocumentProcessingGeneration.document_id == document_id,
+                DocumentProcessingGeneration.organization_id == organization_id,
+                DocumentProcessingGeneration.attempt_id == attempt_id,
+                DocumentProcessingGeneration.status == "abandoned",
+                Document.id == document_id,
+                Document.organization_id == organization_id,
+                Document.active_generation_id.is_distinct_from(generation_id),
+            )
+            .first()
+            is not None
+        )
+        db.rollback()
+        return abandoned_inactive
     except Exception:
         db.rollback()
         logger.exception(
-            "Failed to abandon stale staging generation",
+            "Failed to confirm abandoned inactive staging generation",
             extra={"document_id": document_id, "generation_id": generation_id},
         )
+        return False
 
 
 def _abandon_and_delete_generation_vectors(
@@ -91,10 +117,9 @@ def _abandon_and_delete_generation_vectors(
     best-effort compensation, not durable reconciliation for process death or
     requests with uncertain server-side completion.
     """
-    _abandon_staging_if_owned_by_attempt(
+    if not _abandon_staging_if_owned_by_attempt(
         db, generation_id, document_id, organization_id, attempt_id
-    )
-    if generation_id is None or organization_id is None:
+    ):
         return
     try:
         qdrant_repository.delete_generation_chunks(

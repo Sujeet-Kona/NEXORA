@@ -12,6 +12,7 @@ from backend.repositories.document_generation_repository import (
 from backend.repositories.document_repository import claim_document_processing_attempt
 from backend.repositories.document_repository import create_document
 from backend.services.document_generation_processing_service import (
+    _abandon_and_delete_generation_vectors,
     process_document_generation,
 )
 from tests.document_processing_service_cases import (
@@ -285,6 +286,37 @@ def test_lease_loss_before_promotion_cleans_completed_generation_upserts(
     assert renew_calls == 6
     assert generation.status == "abandoned"
     assert vectors.records == []
+
+
+def test_compensation_never_deletes_active_generation_vectors(db, monkeypatch):
+    document = _pending_document(db, "generation-worker-active-cleanup@example.com")
+    _stub_extraction(monkeypatch)
+    vectors = _VectorRepository()
+
+    result = process_document_generation(
+        db, document.id, _Embeddings(), vectors
+    )
+
+    generation = (
+        db.query(DocumentProcessingGeneration)
+        .filter(DocumentProcessingGeneration.document_id == document.id)
+        .one()
+    )
+    assert result is True
+    assert generation.status == "active"
+    assert document.active_generation_id == generation.id
+    active_records = list(vectors.records)
+
+    _abandon_and_delete_generation_vectors(
+        db,
+        generation.id,
+        document.id,
+        document.organization_id,
+        generation.attempt_id,
+        vectors,
+    )
+
+    assert vectors.records == active_records
 
 
 def test_generation_processing_does_not_claim_ready_document(db):

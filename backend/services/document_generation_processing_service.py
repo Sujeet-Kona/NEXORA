@@ -2,8 +2,8 @@
 
 The legacy processor remains available for compatibility, but this service never
 mutates legacy chunks or active vectors while a new document generation is built.
-Failed candidate artifacts are intentionally retained for a future fenced
-reconciler; cleanup is unsafe while external vector writes may still be in flight.
+Candidates with uncertain external writes are retained for a future fenced
+reconciler; in-process compensation is limited to writes known to have returned.
 """
 
 import logging

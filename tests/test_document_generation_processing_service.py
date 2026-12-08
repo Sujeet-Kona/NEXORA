@@ -189,6 +189,73 @@ def test_late_qdrant_upsert_is_compensated_after_lease_loss(db, monkeypatch):
     assert vectors.records == []
 
 
+def test_lease_loss_before_later_embedding_batch_cleans_prior_vectors(
+    db, monkeypatch,
+):
+    document = _pending_document(db, "generation-worker-later-batch-loss@example.com")
+    _stub_extraction(monkeypatch)
+    monkeypatch.setattr(settings, "embedding_batch_size", 1)
+    vectors = _VectorRepository()
+    renew_calls = 0
+
+    def lose_lease_before_second_embedding_batch(*args, **kwargs):
+        nonlocal renew_calls
+        renew_calls += 1
+        return renew_calls < 6
+
+    monkeypatch.setattr(
+        "backend.services.document_generation_processing_service._renew",
+        lose_lease_before_second_embedding_batch,
+    )
+
+    result = process_document_generation(
+        db, document.id, _Embeddings(), vectors
+    )
+
+    generation = (
+        db.query(DocumentProcessingGeneration)
+        .filter(DocumentProcessingGeneration.document_id == document.id)
+        .one()
+    )
+    assert result is False
+    assert renew_calls == 6
+    assert generation.status == "abandoned"
+    assert vectors.records == []
+
+
+def test_lease_loss_before_promotion_cleans_completed_generation_upserts(
+    db, monkeypatch,
+):
+    document = _pending_document(db, "generation-worker-promotion-loss@example.com")
+    _stub_extraction(monkeypatch)
+    vectors = _VectorRepository()
+    renew_calls = 0
+
+    def lose_lease_before_promotion(*args, **kwargs):
+        nonlocal renew_calls
+        renew_calls += 1
+        return renew_calls < 6
+
+    monkeypatch.setattr(
+        "backend.services.document_generation_processing_service._renew",
+        lose_lease_before_promotion,
+    )
+
+    result = process_document_generation(
+        db, document.id, _Embeddings(), vectors
+    )
+
+    generation = (
+        db.query(DocumentProcessingGeneration)
+        .filter(DocumentProcessingGeneration.document_id == document.id)
+        .one()
+    )
+    assert result is False
+    assert renew_calls == 6
+    assert generation.status == "abandoned"
+    assert vectors.records == []
+
+
 def test_generation_processing_does_not_claim_ready_document(db):
     document = _pending_document(db, "generation-worker-not-claimable@example.com")
     document.status = DocumentStatus.READY

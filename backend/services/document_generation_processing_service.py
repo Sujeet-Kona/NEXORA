@@ -19,6 +19,7 @@ from backend.repositories.document_generation_repository import (
     promote_staging_generation_with_vector_readiness,
     replace_staging_generation_chunks,
     retire_failed_staging_generation,
+    cleanup_failed_generation_artifacts,
     abandon_staging_generation,
 )
 from backend.repositories.document_repository import (
@@ -149,6 +150,10 @@ def process_document_generation(
     generation_id = None
     organization_id = None
     document = None
+    # True only while a Qdrant upsert has been issued but has not returned.
+    # If the call raises, server-side completion is uncertain and vectors must
+    # be retained for a later reconciler rather than deleted optimistically.
+    qdrant_write_in_flight = False
     try:
         from backend.db.models import Document
 
@@ -251,9 +256,11 @@ def process_document_generation(
                         attempt_id, qdrant_repository,
                     )
                     return False
+                qdrant_write_in_flight = True
                 qdrant_repository.upsert_generation_chunks(
                     records[upsert_start:upsert_start + settings.qdrant_upsert_batch_size]
                 )
+                qdrant_write_in_flight = False
                 # A preflight lease check cannot fence a request that completes
                 # after ownership changes. Re-check after the synchronous Qdrant
                 # write and compensate only after that request has returned.
@@ -312,24 +319,55 @@ def process_document_generation(
     except Exception as exc:
         db.rollback()
         if generation_id is not None and organization_id is not None:
-            try:
-                retired = retire_failed_staging_generation(
-                    db,
-                    generation_id,
-                    document_id,
-                    organization_id,
-                    attempt_id,
+            if qdrant_write_in_flight:
+                # The Qdrant request may have been accepted despite a client
+                # timeout/error. Persist cleanup eligibility, but do not delete:
+                # a delayed write could otherwise recreate vectors after purge.
+                _abandon_staging_if_owned_by_attempt(
+                    db, generation_id, document_id, organization_id, attempt_id
                 )
-                if retired:
-                    db.commit()
-                else:
+            else:
+                try:
+                    retired = retire_failed_staging_generation(
+                        db,
+                        generation_id,
+                        document_id,
+                        organization_id,
+                        attempt_id,
+                    )
+                    if retired:
+                        db.commit()
+                        cleaned = cleanup_failed_generation_artifacts(
+                            db,
+                            generation_id,
+                            document_id,
+                            organization_id,
+                            attempt_id,
+                            qdrant_repository,
+                        )
+                        if cleaned:
+                            db.commit()
+                        else:
+                            db.rollback()
+                    else:
+                        db.rollback()
+                        # No external request is outstanding: all prior
+                        # synchronous upserts returned, so scoped compensation
+                        # is safe even if this worker has since lost its lease.
+                        _abandon_and_delete_generation_vectors(
+                            db,
+                            generation_id,
+                            document_id,
+                            organization_id,
+                            attempt_id,
+                            qdrant_repository,
+                        )
+                except Exception:
                     db.rollback()
-            except Exception:
-                db.rollback()
-                logger.exception(
-                    "Failed to retire candidate generation",
-                    extra={"document_id": document_id, "generation_id": generation_id},
-                )
+                    logger.exception(
+                        "Failed to retire or clean candidate generation",
+                        extra={"document_id": document_id, "generation_id": generation_id},
+                    )
         # Never change state after ownership/lease loss. Failure finalization
         # itself is guarded by the same token and expiry.
         finalized = finalize_document_processing_attempt(

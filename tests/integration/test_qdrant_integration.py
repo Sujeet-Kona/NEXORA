@@ -1,11 +1,8 @@
-﻿import pytest
+import pytest
 
 from backend.core.config import settings
 from backend.repositories.qdrant_repository import (
     QdrantRepository,
-)
-from backend.services.embedding_service import (
-    EmbeddingService,
 )
 
 
@@ -30,13 +27,8 @@ def real_qdrant():
 def test_real_qdrant_upsert_search_and_delete(
     real_qdrant,
 ):
-    embedding_service = EmbeddingService()
-
-    text = "Employees receive 20 days of annual leave."
-
-    vector = embedding_service.embed_documents(
-        [text]
-    )[0]
+    # Keep the infrastructure integration test independent of model downloads.
+    vector = [1.0] + [0.0] * (settings.embedding_dimension - 1)
 
     chunk_id = 910001
     organization_id = 910

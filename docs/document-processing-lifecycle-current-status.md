@@ -3,8 +3,8 @@
 **Reviewed:** 2026-12-09  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Current PR head at review:** `881bace6f6964c855996c4f6b12368bcd0c2c3b4`  
-**Latest exact-PR-head CI commit:** `881bace6f6964c855996c4f6b12368bcd0c2c3b4` (Run #434; successful; see checkpoint below)
+**Current PR head at review:** `b5b72396295b850c64fd19dd9f399a15ed9e8f05`  
+**Latest completed exact-head CI:** `881bace6f6964c855996c4f6b12368bcd0c2c3b4` (Run #434; passed). Current documentation head `b5b72396295b850c64fd19dd9f399a15ed9e8f05` has not yet been validated by Actions.
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
 

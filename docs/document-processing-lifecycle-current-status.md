@@ -1,10 +1,10 @@
 # NEXORA document-processing lifecycle: current status
 
-**Reviewed:** 2026-12-07  
+**Reviewed:** 2026-12-09  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Current PR head at review:** `5fac16db4827392bd9c2900c94bf913faeae6a0b`  
-**Latest exact-PR-head CI commit:** `5fac16db4827392bd9c2900c94bf913faeae6a0b` (Run #433; 690 passed, 2 skipped, 5 warnings)
+**Current PR head at review:** `881bace6f6964c855996c4f6b12368bcd0c2c3b4`  
+**Latest exact-PR-head CI commit:** `881bace6f6964c855996c4f6b12368bcd0c2c3b4` (Run #434; successful; see checkpoint below)
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
 
@@ -126,3 +126,14 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Confirmed generation readiness and promotion are guarded by current SQL attempt/lease ownership and the document row lock, but this does not establish a cross-store write fence. Cleanup discovery remains read-only; cleanup claims/retries and durable deletion intent remain absent.
 - Corrected the top-level review SHA and exact-head CI record in this document. This commit is documentation-only and will trigger a new CI run; do not treat Run #433 as validation of the new documentation commit.
 - No application-code change was made in this checkpoint. The available GitHub Actions workflow starts PostgreSQL 17 but does not start a Qdrant service or expose a controllable accepted-but-delayed upsert barrier. The existing in-memory Qdrant tests are not sufficient to prove that distributed race. Next code milestone remains a Qdrant-backed deterministic barrier harness and a specified fencing/tombstone protocol before durable cleanup/deletion retries are implemented.
+
+
+## 2026-12-09 follow-up engineering checkpoint
+
+- Re-fetched PR #23 metadata, changed-file inventory, and exact-head Actions run. PR #23 remains open, draft, and unmerged; base `main`; head branch `feat/document-processing-attempt-ownership`; exact head `881bace6f6964c855996c4f6b12368bcd0c2c3b4`; 228 commits, 47 changed files (6,602 additions, 234 deletions).
+- Exact-head run [#434](https://github.com/Sujeet-Kona/NEXORA/actions/runs/47888746139) completed successfully on that SHA. The single `test` job completed PostgreSQL service initialization, migrations, `pip-audit`, byte-compilation, pytest, and artifact upload. Job log confirms successful completion and artifact upload. This is not evidence of distributed write fencing.
+- Re-fetched the complete changed-file list and reviewed the lifecycle status, generation-processing service/repository, Qdrant repository, document deletion/replacement service, and CI configuration. Confirmed generation processing still checks/renews the SQL lease immediately before each Qdrant upsert, but a request accepted by Qdrant can outlive the SQL ownership check. SQL row locks do not fence that already-issued external write.
+- Confirmed document deletion still has no durable tombstone/intent and retry checkpoints; generation cleanup remains discovery-only / deliberately unwired. No automatic cleanup or deletion retry was added because it would still be vulnerable to delayed writes.
+- Draft PR [#24](https://github.com/Sujeet-Kona/NEXORA/pull/24) remains open and unmerged, based on this PR #23 head. Its exact head `f4771bddd266892c76b976907480963914d2f166` passed Actions run [#435](https://github.com/Sujeet-Kona/NEXORA/actions/runs/48074849920). The job log confirms the pinned Qdrant 1.12.5 and PostgreSQL services initialized, and real Qdrant HTTP operations ran during tests; this adds integration coverage for generation-scoped upsert/search/count/delete but does not test accepted-but-delayed writes.
+- The lifecycle status had not been advanced after Run #434 and omitted the PR #24 real-Qdrant CI result. This checkpoint corrects the review SHA and records both exact-SHA outcomes. No local tests are claimed.
+- Remaining blocking work is unchanged: build a deterministic accepted-but-delayed Qdrant upsert barrier against the real service; define a durable per-document/generation external-write fence and deletion visibility contract; then add tombstone/deletion intent, retryable cleanup claims, and race/failure-injection tests. Do not enable reconciliation until those guarantees are proven.

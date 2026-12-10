@@ -1,10 +1,10 @@
 # NEXORA document-processing lifecycle: current status
 
-**Reviewed:** 2026-12-09  
+**Reviewed:** 2026-12-10  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Current PR head at review:** `b5b72396295b850c64fd19dd9f399a15ed9e8f05`  
-**Latest completed exact-head CI:** `b5b72396295b850c64fd19dd9f399a15ed9e8f05` (Run #453; 690 passed, 2 skipped, 5 warnings).
+**Current PR head at review:** `7b268012db6f09f0b903921ef4bac61202039e2b`  
+**Latest completed exact-head CI:** `7b268012db6f09f0b903921ef4bac61202039e2b` (Run [#456](https://github.com/Sujeet-Kona/NEXORA/actions/runs/48340133665); 690 passed, 2 skipped, 5 warnings in 123.09 seconds).
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
 
@@ -73,6 +73,14 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - `b5b560e5accc9a54b92caf36815895fda817a7e1` — regression test for document deletion purging active-generation vectors and SQL generation rows without touching another tenant's vectors; CI pending at this checkpoint.
 - `8bed023b7bd5ddad3a368c6f652e7cd3b843566e` — restrict stale recovery to explicit expired leases; lease-less legacy rows are no longer reclaimed by timestamp.
 - `9a0b83f781bec06c6e298574d3f085bac043c685` — add regression tests proving lease-less legacy and malformed token-without-lease rows remain PROCESSING rather than being reclaimed by timestamp.
+
+## 2026-12-10 exact-head checkpoint
+
+- PR #23 remains open and draft, unmerged. Its head is `7b268012db6f09f0b903921ef4bac61202039e2b`.
+- Exact-head GitHub Actions run [#456](https://github.com/Sujeet-Kona/NEXORA/actions/runs/48340133665) completed successfully. The `test` job completed PostgreSQL container initialization, dependency installation, Alembic migrations, `pip-audit`, backend byte-compilation, pytest, and artifact upload. Pytest reported **690 passed, 2 skipped, 5 warnings** in 123.09 seconds. Two tests remain skipped; this run does not replace the separate real-Qdrant CI coverage tracked in draft PR #24.
+- The warnings include Qdrant server-version compatibility lookup and two test uses of deprecated `datetime.utcnow()`; they did not fail the job.
+- Source review reconfirmed that Qdrant generation upserts are not fenced against an ownership change after request submission. No cleanup reconciler or durable deletion-intent workflow was enabled. The distributed-write limitation remains open.
+- No local tests were run.
 
 ## CI verification
 

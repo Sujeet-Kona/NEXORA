@@ -1,5 +1,6 @@
 from pathlib import Path
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from qdrant_client import QdrantClient
@@ -7,6 +8,8 @@ from qdrant_client import QdrantClient
 from backend.core.config import settings
 from backend.db.models import (
     Document,
+    DocumentGenerationChunk,
+    DocumentProcessingGeneration,
     DocumentStatus,
     OrganizationMembership,
     OrganizationRole,
@@ -282,6 +285,40 @@ def test_delete_purges_vectors_before_removing_document_row(
         tmp_path,
         original_key,
     ).exists()
+
+
+def test_delete_succeeds_when_storage_cleanup_fails(
+    client,
+    db,
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "storage_path", str(tmp_path))
+    token = register_and_login(client, "delete-storage-cleanup-fails@example.com")
+    organization_id = create_organization(client, token, "Storage Cleanup Failure Company")
+    document = upload_document(client, token, organization_id, "cleanup-fail.pdf")
+
+    qdrant = Mock()
+    app.dependency_overrides[get_qdrant_repository] = lambda: qdrant
+
+    def fail_file_cleanup(self, storage_key):
+        raise OSError("simulated filesystem failure")
+
+    monkeypatch.setattr("backend.services.document_service.LocalStorage.delete", fail_file_cleanup)
+
+    response = client.delete(
+        f"/api/v1/organizations/{organization_id}/documents/{document['id']}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 204
+    qdrant.delete_document_chunks.assert_called_once_with(
+        document_id=document["id"],
+        organization_id=organization_id,
+    )
+    db.expire_all()
+    assert db.query(Document).filter(Document.id == document["id"]).first() is None
+
 
 
 def test_delete_fails_when_vectors_cannot_be_purged(
@@ -735,4 +772,129 @@ def test_deleted_document_vectors_stop_starving_retrieval(
     assert (
         remaining.points[0].payload["document_id"]
         == kept_document_id
+    )
+
+
+
+def test_delete_document_purges_active_generation_vectors_and_sql_rows(
+    db,
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "storage_path", str(tmp_path))
+    # SQLite disables foreign-key cascades by default in this test fixture.
+    # Enable them so document deletion verifies SQL generation cleanup too.
+    connection = db.connection()
+    connection.exec_driver_sql("PRAGMA foreign_keys=ON")
+    assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
+
+    def create_active_generation_document(email, organization_name, document_name):
+        owner = create_user(db, email, email.split("@")[0])
+        organization = create_organization_service(
+            db=db,
+            name=organization_name,
+            user_id=owner.id,
+        )
+        document = create_document(
+            db=db,
+            organization_id=organization.id,
+            uploaded_by=owner.id,
+            name=document_name,
+        )
+        generation_id = str(uuid4())
+        db.add(
+            DocumentProcessingGeneration(
+                id=generation_id,
+                document_id=document.id,
+                organization_id=organization.id,
+                attempt_id=str(uuid4()),
+                status="active",
+            )
+        )
+        db.flush()  # Ensure the parent generation exists before inserting its chunk.
+        db.add(
+            DocumentGenerationChunk(
+                generation_id=generation_id,
+                document_id=document.id,
+                organization_id=organization.id,
+                chunk_index=0,
+                text=f"generation content for {document_name}",
+            )
+        )
+        document.active_generation_id = generation_id
+        document.status = DocumentStatus.READY
+        db.commit()
+        return owner, organization, document, generation_id
+
+    owner_a, organization_a, document_a, generation_a = (
+        create_active_generation_document(
+            "generation-delete-a@example.com",
+            "Generation Delete Tenant A",
+            "generation-a.pdf",
+        )
+    )
+    _, organization_b, document_b, generation_b = (
+        create_active_generation_document(
+            "generation-delete-b@example.com",
+            "Generation Delete Tenant B",
+            "generation-b.pdf",
+        )
+    )
+
+    qdrant_repository = QdrantRepository(
+        client=QdrantClient(":memory:"),
+        is_local=True,
+    )
+    qdrant_repository.ensure_collection()
+    vector = [1.0] + [0.0] * (settings.embedding_dimension - 1)
+    qdrant_repository.upsert_generation_chunks(
+        [
+            (
+                generation_a,
+                vector,
+                organization_a.id,
+                document_a.id,
+                0,
+                document_a.version,
+            ),
+            (
+                generation_b,
+                vector,
+                organization_b.id,
+                document_b.id,
+                0,
+                document_b.version,
+            ),
+        ]
+    )
+
+    assert qdrant_repository.count_generation_chunks(
+        generation_a, document_a.id, organization_a.id
+    ) == 1
+    assert qdrant_repository.count_generation_chunks(
+        generation_b, document_b.id, organization_b.id
+    ) == 1
+
+    delete_document_service(
+        db=db,
+        organization_id=organization_a.id,
+        document_id=document_a.id,
+        current_user=owner_a,
+        qdrant_repository=qdrant_repository,
+    )
+
+    assert qdrant_repository.count_generation_chunks(
+        generation_a, document_a.id, organization_a.id
+    ) == 0
+    assert qdrant_repository.count_generation_chunks(
+        generation_b, document_b.id, organization_b.id
+    ) == 1
+
+    db.expire_all()
+    assert db.get(DocumentProcessingGeneration, generation_a) is None
+    assert (
+        db.query(DocumentGenerationChunk)
+        .filter(DocumentGenerationChunk.generation_id == generation_a)
+        .count()
+        == 0
     )

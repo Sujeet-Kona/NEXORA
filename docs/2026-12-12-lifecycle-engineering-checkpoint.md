@@ -6,9 +6,10 @@ This checkpoint supplements `docs/document-processing-lifecycle-current-status.m
 
 - PR #23 remains open, draft, and unmerged.
 - Branch: `feat/document-processing-attempt-ownership`
-- Exact head at this checkpoint: `091ba65734d091ae41693d2340b5724038287196`
-- Base: `main`; 234 commits; 47 changed files; 6,642 additions / 234 deletions.
+- Previous code/documentation head: `091ba65734d091ae41693d2340b5724038287196`
+- Base: `main`; 235 commits; 48 changed files; 6,696 additions / 234 deletions.
 - Exact-head Actions run #461: [CI](https://github.com/Sujeet-Kona/NEXORA/actions/runs/48798335537), success. Job `test` completed PostgreSQL initialization, migrations, dependency audit, byte-compilation, pytest, and artifact upload. Pytest: 690 passed, 2 skipped, 5 warnings (119.02s). No local tests are claimed.
+- This checkpoint file was committed as `3e6c5344cf70c5c08a12124a40d05f7f14d14846`. No PR-triggered CI run for that new documentation SHA was returned at the time of verification.
 
 ## Stacked lifecycle work
 

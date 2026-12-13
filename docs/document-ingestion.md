@@ -57,28 +57,50 @@ cannot traverse outside (`../../etc/...` is blocked).
 
 ## Processing pipeline (background)
 
-Processing runs in a **FastAPI BackgroundTask** (`process_document_background`),
-so the upload request returns immediately with status `pending`. The worker
-(`document_processing_service.py`) then:
+Upload is accepted with document status **`pending`** and scheduled as a FastAPI
+background task. The API worker (`process_document_background`) attempts stale
+processing recovery for that document, then calls
+`process_document_generation` — the generation-based processor, not the legacy
+`process_document` path.
 
-1. Sets status → **`processing`**.
-2. **Extracts** text (page-aware) via `extract_document`.
-3. **Chunks** the text via `split_document`.
-4. **Replaces** the document's chunks in Postgres (old chunks removed).
-5. Updates extraction stats (`page_count`, `word_count`, `character_count`) and
-   commits.
-6. **Invalidates** the organization's cached BM25 index.
-7. **Indexes** chunks into Qdrant (`index_document_chunks`).
-8. Sets status → **`ready`**.
+The generation processor:
 
-On any exception the transaction is rolled back, the document is re-fetched and
-set to **`failed`** with a short `failure_reason`, and the error is re-raised
-for logging.
+1. **Claims** the document with a processing attempt token and expiring lease.
+   Stale or unclaimable documents are skipped.
+2. **Reads and extracts** the stored file with `extract_document`, then chunks
+   extracted text with `split_document`.
+3. **Creates a staging generation** and writes generation-scoped chunk records
+   into Postgres. The previous active generation is not overwritten by staging.
+4. **Embeds and upserts in batches**. The lease is renewed before embedding and
+   Qdrant upsert batches. Vector point IDs are deterministic for the generation
+   and chunk index; payloads include tenant, document, generation, chunk, and
+   version scope.
+5. **Checks readiness** by comparing staged SQL chunk indexes against the
+   generation's Qdrant chunk indexes. Vector-store errors fail readiness closed.
+6. **Promotes conditionally** while the processing attempt still owns the lease.
+   The active-generation pointer, document READY status, and extraction stats
+   are updated in SQL. The previous active generation is retired in SQL, but
+   its artifacts are not automatically purged.
 
-### Failure reasons
+The SQL active-generation pointer is what retrieval uses to select content.
+During replacement processing or after a failed replacement, the previous active
+generation may remain searchable. This is an intentional availability behavior.
 
-`failure_reason` is deliberately generic (it is returned by the API and must not
-leak internals):
+The PostgreSQL and Qdrant operations are not one distributed transaction.
+Delayed writes can race later cleanup, and abandoned generation artifacts can
+remain. There is no durable cleanup reconciler or deletion-intent retry
+workflow yet; these are documented lifecycle limitations, not guarantees.
+
+### Failure handling
+
+The generation processor catches processing errors, logs them, attempts to
+retire the candidate generation while ownership is valid, and finalizes the
+document as **`failed`** only if the attempt still owns the document. The
+active-generation pointer is not switched on failed processing. The processor
+returns a failure result rather than re-raising the caught exception.
+
+`failure_reason` is deliberately generic (it is returned by the API and must
+not leak internals):
 
 - `EmptyDocumentTextError` → "Document contains no extractable text"
 - `DocumentExtractionError` → "Document text extraction failed"
@@ -102,24 +124,47 @@ Page provenance is what lets citations show a page range in query responses.
 
 ## Embedding and indexing
 
-`index_document_chunks` (`document_indexing_service.py`):
+### API generation path
 
-1. Loads the document (organization-scoped) and its chunks.
-2. **Deletes** the document's existing Qdrant vectors first (idempotent reindex).
-3. Embeds chunks in batches of `EMBEDDING_BATCH_SIZE` (32) with BGE-M3.
-4. Validates that the embedding count matches the chunk count and that every
-   vector has `EMBEDDING_DIMENSION` (1024) dimensions.
-5. Upserts points in batches of `QDRANT_UPSERT_BATCH_SIZE` (32). Each point's id
-   is the Postgres chunk id, with payload `{organization_id, document_id,
-   chunk_id, chunk_index}`.
+The generation processor embeds staged chunks in batches of
+`EMBEDDING_BATCH_SIZE` (32) with BGE-M3 and validates that the returned
+vector count matches the batch. Generation vectors are upserted in batches of
+`QDRANT_UPSERT_BATCH_SIZE` (32) using generation-specific point IDs and tenant /
+document / generation / chunk / version payload scope. Promotion is gated on SQL
+and Qdrant chunk-index parity. The generation path retains the prior active
+index until promotion, but external writes and cleanup are not transactionally
+fenced.
 
-If a document has no chunks, indexing returns 0 without touching Qdrant.
+### Legacy benchmark/evaluation path
+
+`index_document_chunks` (`document_indexing_service.py`) remains for the legacy
+`process_document` processor used by benchmark/evaluation scripts. It:
+
+1. Loads the document and its legacy SQL chunks.
+2. Deletes document-wide legacy Qdrant vectors before re-indexing.
+3. Embeds chunks in batches and validates vector dimensions.
+4. Upserts legacy points using Postgres chunk IDs and legacy payload fields.
+
+If there are no chunks, this path returns 0 **after deleting existing document
+vectors**. The legacy processor is not the API background worker. It has no
+attempt lease or external-write fence. Recovery now reclaims only documents
+with an explicitly expired lease, so lease-less legacy `PROCESSING` rows are
+not automatically reset based on `updated_at`; they require explicit
+administrative recovery after a crash. The legacy claim guard refuses documents
+with generation history or active-generation metadata. This avoids automatic
+recovery overlapping a still-running legacy indexer, but does not add fencing
+to its external Qdrant writes.
 
 ## Versioning and re-indexing
 
-Replacing a document's content (`/versions`, admin/owner) purges the old vectors
-and chunks, bumps `version`, and reprocesses — so the vector index always
-reflects the current content.
+Replacing document content (`/versions`, admin/owner) saves the new file,
+purges legacy Qdrant vectors and legacy SQL chunks, and updates the document's
+file metadata/version and status to `pending`. Active-generation artifacts and
+the active pointer are preserved, so retrieval may continue serving the previous
+generation while the replacement is processing or has failed. The old local file
+is removed best-effort after the SQL update; a failed file cleanup can leave an
+orphan file. Version replacement does not have a durable deletion/retry intent
+workflow yet.
 
 ## BM25 index
 

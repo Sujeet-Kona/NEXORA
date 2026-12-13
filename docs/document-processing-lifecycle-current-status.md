@@ -1,10 +1,10 @@
 # NEXORA document-processing lifecycle: current status
 
-**Reviewed:** 2026-12-11  
+**Reviewed:** 2026-12-13  
 **PR:** [#23](https://github.com/Sujeet-Kona/NEXORA/pull/23)  
 **Branch:** `feat/document-processing-attempt-ownership`  
-**Current PR head at review:** `6ad4300a549fe7121422189446d5e8241f888c8f`  
-**Latest completed exact-head CI:** `6ad4300a549fe7121422189446d5e8241f888c8f` (Run [#460](https://github.com/Sujeet-Kona/NEXORA/actions/runs/48564448499); 690 passed, 2 skipped, 5 warnings in 136.73 seconds).
+**Current PR head at review:** `6287f94f2800f5f16459b3cdc5c0846a1e8d6ffc`  
+**Latest completed exact-head CI:** `6287f94f2800f5f16459b3cdc5c0846a1e8d6ffc` (Run [#463](https://github.com/Sujeet-Kona/NEXORA/actions/runs/48984501538); exact check-run SHA verified; see the December 12 checkpoint below).
 
 This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
 
@@ -166,3 +166,14 @@ Do not enable automatic cleanup or claim deletion is reconciled until determinis
 - Re-reviewed the generation worker, recovery service, generation repository, document service, Qdrant repository, model constraints, README, and full PR changed-file inventory. The central cross-store race remains confirmed: lease renewal/SQL ownership checks occur before Qdrant upsert, but cannot fence a request already submitted to Qdrant. The current delete path still purges Qdrant before SQL deletion and removes the local file after SQL commit; it has no persisted intent/retry workflow. The cleanup candidate query is discovery-only, not a durable claim/reconciler.
 - No safe application-code patch was made. The available GitHub edit/CI interface does not provide a controllable Qdrant upsert barrier or verified PostgreSQL+Qdrant race harness. Adding retries or automatic cleanup without fencing would increase the chance of deleting live vectors or recreating orphan vectors.
 - Next required engineering step is a deterministic delayed-upsert integration harness plus a specified write-fencing/tombstone contract. Only after that should durable deletion intent, claim/lease retry, and abandoned-generation reconciliation be implemented. Preserve active-generation serving during replacement.
+
+
+## 2026-12-13 exact-head verification and documentation correction
+
+- Re-fetched PR #23 metadata: open, draft, unmerged; base `main`; head branch `feat/document-processing-attempt-ownership`; exact head `6287f94f2800f5f16459b3cdc5c0846a1e8d6ffc`. GitHub reports 234 commits, 48 changed files, 6,697 additions, and 234 deletions.
+- Re-fetched the complete PR file inventory. The current PR adds four lifecycle migrations, generation/attempt repositories and services, retrieval and Qdrant changes, focused lifecycle tests, and lifecycle documentation. README explicitly states that PostgreSQL and Qdrant are not a distributed transaction and that automatic cleanup/deletion retries are not implemented.
+- Exact-head Actions run [#463](https://github.com/Sujeet-Kona/NEXORA/actions/runs/48984501538) passed on `6287f94f2800f5f16459b3cdc5c0846a1e8d6ffc`. The exact check-run reports that SHA and completed successfully at 2026-12-12T14:21:21Z. The `test` job completed container initialization, checkout, Python setup, dependency installation, Alembic migrations, dependency security audit, backend byte-compilation, pytest, and artifact upload. The connector's job listing did not expose the pytest summary or downloadable logs, so no test count or warning count is asserted here.
+- Corrected the stale top-level review SHA and CI record in this document. Earlier checkpoints remain historical and should not be mistaken for current-head evidence.
+- Lifecycle hazards remain: no durable abandoned-generation cleanup claim/reconciler; no proven external-write fence against delayed Qdrant upserts; no durable deletion tombstone/intent and retry checkpoints; legacy indexing lacks lease/external-write fencing; SQL/Qdrant/local storage have partial-failure windows; processing remains an in-process background task.
+- Next implementation blocker: the available GitHub editing and Actions interface does not expose a controllable accepted-but-delayed Qdrant upsert barrier or an inspectable disposable PostgreSQL+Qdrant concurrency harness. A safe application-code fence cannot be designed or validated by changing documentation or adding a mock-only test. Required next capability is an executable real-service delayed-write harness, followed by a specified durable write-admission/tombstone protocol and failure-injection tests.
+- No local tests were run. No migrations were executed manually, no data was deleted, and no merge/deployment/force-push was performed. Passing exact-head CI does not establish distributed lifecycle correctness.

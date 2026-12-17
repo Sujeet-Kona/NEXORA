@@ -2,7 +2,11 @@ from types import SimpleNamespace
 import pytest
 
 from backend.core.config import settings
-from backend.db.models import DocumentProcessingGeneration, DocumentStatus
+from backend.db.models import (
+    DocumentGenerationWriteIntent,
+    DocumentProcessingGeneration,
+    DocumentStatus,
+)
 from backend.repositories.document_generation_repository import (
     create_staging_generation,
     get_active_generation_chunks,
@@ -141,7 +145,17 @@ def test_generation_processing_failure_preserves_no_active_generation(
     assert document.status == DocumentStatus.FAILED
     assert document.active_generation_id is None
     assert document.processing_attempt_id is None
-    assert failed_generation.status == "failed"
+    # A failed Qdrant call has an uncertain server-side outcome. Retain the
+    # candidate and its write intent until the configured grace expires.
+    assert failed_generation.status == "abandoned"
+    write_intent = (
+        db.query(DocumentGenerationWriteIntent)
+        .filter(
+            DocumentGenerationWriteIntent.generation_id == failed_generation.id
+        )
+        .one()
+    )
+    assert write_intent.status == "uncertain"
 
 
 def test_generation_processing_does_not_claim_ready_document(db):

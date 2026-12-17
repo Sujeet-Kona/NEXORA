@@ -289,9 +289,10 @@ def upload_document_version_service(
     )
     _require_admin_or_owner(membership)
 
-    # Hold the document row lock across legacy-vector cleanup and file
-    # replacement. The generation-aware processing pipeline stages new vectors
-    # separately; active generation vectors must not be purged here.
+    # Hold the document row lock while replacing SQL/file metadata and
+    # persisting cleanup jobs. Legacy vectors and the superseded file are
+    # removed after commit; active generation vectors remain available until
+    # the replacement generation is promoted.
     document = get_document_by_id_for_update(
         db=db,
         document_id=document_id,

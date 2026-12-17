@@ -284,10 +284,10 @@ def test_delayed_generation_upsert_is_cleaned_after_document_tombstone(
             assert real_qdrant.count_generation_chunks(
                 generation_id, document.id, organization.id
             ) == 0
-    finally:
-        release_upsert.set()
-        monkeypatch.setattr(real_qdrant.client, "upsert", original_upsert)
-        real_qdrant.delete_generation_chunks(
-            generation_id, document.id, organization.id
-        )
+        finally:
+            release_upsert.set()
+            monkeypatch.setattr(real_qdrant.client, "upsert", original_upsert)
+            real_qdrant.delete_generation_chunks(
+                generation_id, document.id, organization.id
+            )
 

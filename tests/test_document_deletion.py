@@ -249,6 +249,7 @@ def test_delete_persists_tombstone_before_purging_vectors(
             session.close()
 
     qdrant = Mock()
+    qdrant.count_legacy_document_chunks.return_value = 0
     qdrant.delete_document_chunks.side_effect = probe
 
     app.dependency_overrides[get_qdrant_repository] = (
@@ -301,6 +302,7 @@ def test_delete_succeeds_when_storage_cleanup_fails(
     document = upload_document(client, token, organization_id, "cleanup-fail.pdf")
 
     qdrant = Mock()
+    qdrant.count_legacy_document_chunks.return_value = 0
     app.dependency_overrides[get_qdrant_repository] = lambda: qdrant
 
     def fail_file_cleanup(self, storage_key):

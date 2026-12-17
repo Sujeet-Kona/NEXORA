@@ -847,3 +847,35 @@ def test_legacy_document_vector_count_excludes_generation_and_other_tenant_point
         organization_id=19,
     ) == 1
 
+def test_document_vector_count_includes_legacy_and_generation_points(repository):
+    vector = [1.0] + [0.0] * 1023
+    generation = "45454545-4545-4454-8454-454545454545"
+    _seed(
+        repository,
+        chunk_id=9911,
+        vector=vector,
+        organization_id=19,
+        document_id=190,
+        chunk_index=0,
+    )
+    repository.upsert_generation_chunks(
+        [(generation, vector, 19, 190, 0, 2)]
+    )
+    _seed(
+        repository,
+        chunk_id=9912,
+        vector=vector,
+        organization_id=20,
+        document_id=190,
+        chunk_index=0,
+    )
+
+    assert repository.count_document_chunks(
+        document_id=190,
+        organization_id=19,
+    ) == 2
+    assert repository.count_document_chunks(
+        document_id=190,
+        organization_id=20,
+    ) == 1
+

@@ -146,12 +146,13 @@ def test_real_qdrant_collection_has_expected_dimension(
     assert size == settings.embedding_dimension
 
 def test_delayed_generation_upsert_is_cleaned_after_document_tombstone(
-    db,
+    postgres_db,
     real_qdrant,
     tmp_path,
     monkeypatch,
 ):
     """A delete tombstone waits for a pre-existing write intent to finish."""
+    db = postgres_db
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 

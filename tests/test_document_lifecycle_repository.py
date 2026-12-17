@@ -1,0 +1,285 @@
+from datetime import datetime, timedelta, timezone
+
+from backend.core.config import settings
+from backend.db.models import (
+    Document,
+    DocumentCleanupJob,
+    DocumentGenerationWriteIntent,
+    DocumentProcessingGeneration,
+    DocumentStatus,
+)
+from backend.repositories.document_generation_repository import (
+    create_staging_generation,
+)
+from backend.repositories.document_lifecycle_repository import (
+    begin_generation_write_intent,
+    enqueue_document_cleanup_job,
+    enqueue_generation_cleanup_job,
+    finish_generation_write_intent,
+    process_document_cleanup_job,
+    reconcile_document_cleanup_jobs,
+)
+from backend.repositories.document_repository import (
+    claim_document_processing_attempt,
+    create_document,
+)
+from tests.document_processing_service_cases import (
+    create_organization_service,
+    create_user,
+)
+
+
+class _Vectors:
+    def __init__(self):
+        self.records = []
+        self.fail_delete = False
+
+    def delete_generation_chunks(self, generation_id, document_id, organization_id):
+        if self.fail_delete:
+            raise RuntimeError("simulated Qdrant delete failure")
+        self.records = [
+            row for row in self.records
+            if not (
+                row[0] == generation_id
+                and row[2] == organization_id
+                and row[3] == document_id
+            )
+        ]
+
+    def count_generation_chunks(self, generation_id, document_id, organization_id):
+        return sum(
+            row[0] == generation_id
+            and row[2] == organization_id
+            and row[3] == document_id
+            for row in self.records
+        )
+
+    def delete_document_chunks(self, document_id, organization_id):
+        self.records = [
+            row for row in self.records
+            if not (row[2] == organization_id and row[3] == document_id)
+        ]
+
+
+class _Storage:
+    def __init__(self):
+        self.deleted = []
+        self.fail_delete = False
+
+    def delete(self, key):
+        if self.fail_delete:
+            raise RuntimeError("simulated storage delete failure")
+        self.deleted.append(key)
+
+
+def _staging_generation(db, email):
+    user = create_user(db, email, "Lifecycle Cleanup Test")
+    organization = create_organization_service(
+        db=db,
+        name=f"Lifecycle Cleanup Org {email}",
+        user_id=user.id,
+    )
+    document = create_document(
+        db=db,
+        organization_id=organization.id,
+        uploaded_by=user.id,
+        name="lifecycle.pdf",
+        storage_key=f"organizations/{organization.id}/documents/1/file.pdf",
+        content_type="application/pdf",
+    )
+    attempt_id = claim_document_processing_attempt(db, document.id)
+    assert attempt_id is not None
+    generation_id = create_staging_generation(
+        db, document.id, organization.id, attempt_id
+    )
+    assert generation_id is not None
+    db.commit()
+    return document, attempt_id, generation_id
+
+
+def _begin_write(db, document, attempt_id, generation_id):
+    intent_id = begin_generation_write_intent(
+        db,
+        generation_id,
+        document.id,
+        document.organization_id,
+        attempt_id,
+        settings.qdrant_request_timeout_seconds,
+        settings.qdrant_write_grace_seconds,
+    )
+    assert intent_id is not None
+    return intent_id
+
+
+def test_document_deletion_waits_for_inflight_generation_write(db):
+    document, attempt_id, generation_id = _staging_generation(
+        db, "cleanup-inflight-write@example.com"
+    )
+    vectors = _Vectors()
+    storage = _Storage()
+    vectors.records.append(
+        (generation_id, [0.1], document.organization_id, document.id, 0, 1)
+    )
+    write_intent_id = _begin_write(db, document, attempt_id, generation_id)
+
+    # Simulate lease recovery: the old request remains in flight even though
+    # the document is no longer PROCESSING and can now be deleted.
+    document.status = DocumentStatus.PENDING
+    document.processing_attempt_id = None
+    document.processing_lease_expires_at = None
+    db.commit()
+
+    cleanup_job_id = enqueue_document_cleanup_job(
+        db,
+        document.id,
+        document.organization_id,
+        [generation_id],
+        document.storage_key,
+    )
+    db.delete(document)
+    db.commit()
+
+    assert process_document_cleanup_job(
+        db, cleanup_job_id, vectors, storage
+    ) is False
+    assert len(vectors.records) == 1
+    assert storage.deleted == []
+
+    finish_generation_write_intent(
+        db, write_intent_id, succeeded=True,
+        uncertain_grace_seconds=settings.qdrant_write_grace_seconds,
+    )
+    assert process_document_cleanup_job(
+        db, cleanup_job_id, vectors, storage
+    ) is True
+
+    assert vectors.records == []
+    assert storage.deleted == [
+        "organizations/1/documents/1/file.pdf"
+    ]
+    assert db.get(Document, document.id) is None
+    tombstone = db.get(DocumentCleanupJob, cleanup_job_id)
+    assert tombstone is not None
+    assert tombstone.status == "completed"
+
+
+def test_document_cleanup_failure_is_durable_and_retryable(db):
+    document, attempt_id, generation_id = _staging_generation(
+        db, "cleanup-retry@example.com"
+    )
+    vectors = _Vectors()
+    storage = _Storage()
+    vectors.records.append(
+        (generation_id, [0.1], document.organization_id, document.id, 0, 1)
+    )
+    document.status = DocumentStatus.PENDING
+    document.processing_attempt_id = None
+    document.processing_lease_expires_at = None
+    db.commit()
+
+    cleanup_job_id = enqueue_document_cleanup_job(
+        db, document.id, document.organization_id, [generation_id],
+        document.storage_key,
+    )
+    db.delete(document)
+    db.commit()
+
+    vectors.fail_delete = True
+    assert process_document_cleanup_job(
+        db, cleanup_job_id, vectors, storage
+    ) is False
+    job = db.get(DocumentCleanupJob, cleanup_job_id)
+    assert job.status == "pending"
+    assert job.attempts == 1
+    assert job.last_error is not None
+    assert len(vectors.records) == 1
+
+    vectors.fail_delete = False
+    job.next_attempt_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    db.commit()
+    assert process_document_cleanup_job(
+        db, cleanup_job_id, vectors, storage
+    ) is True
+    assert vectors.records == []
+    assert storage.deleted
+
+
+def test_cleanup_never_deletes_the_active_generation(db):
+    document, attempt_id, generation_id = _staging_generation(
+        db, "cleanup-active-generation@example.com"
+    )
+    generation = db.get(DocumentProcessingGeneration, generation_id)
+    generation.status = "active"
+    document.active_generation_id = generation_id
+    document.status = DocumentStatus.READY
+    document.processing_attempt_id = None
+    document.processing_lease_expires_at = None
+    db.commit()
+
+    vectors = _Vectors()
+    vectors.records.append(
+        (generation_id, [0.1], document.organization_id, document.id, 0, 1)
+    )
+    job_id = enqueue_generation_cleanup_job(
+        db, generation_id, document.id, document.organization_id
+    )
+    db.commit()
+
+    assert process_document_cleanup_job(db, job_id, vectors, _Storage()) is False
+    assert len(vectors.records) == 1
+    assert db.get(DocumentCleanupJob, job_id).status == "pending"
+
+
+def test_reconciler_discovers_retired_generations(db):
+    document, attempt_id, generation_id = _staging_generation(
+        db, "cleanup-retired-generation@example.com"
+    )
+    generation = db.get(DocumentProcessingGeneration, generation_id)
+    generation.status = "retired"
+    document.status = DocumentStatus.READY
+    document.active_generation_id = None
+    document.processing_attempt_id = None
+    document.processing_lease_expires_at = None
+    db.commit()
+
+    vectors = _Vectors()
+    vectors.records.append(
+        (generation_id, [0.1], document.organization_id, document.id, 0, 1)
+    )
+    processed = reconcile_document_cleanup_jobs(
+        db, vectors, _Storage()
+    )
+
+    assert processed == 1
+    assert vectors.records == []
+    job = (
+        db.query(DocumentCleanupJob)
+        .filter(
+            DocumentCleanupJob.job_type == "generation",
+            DocumentCleanupJob.generation_id == generation_id,
+        )
+        .one()
+    )
+    assert job.status == "completed"
+
+
+def test_write_intent_is_rejected_after_document_tombstone(db):
+    document, attempt_id, generation_id = _staging_generation(
+        db, "cleanup-tombstone-blocks-write@example.com"
+    )
+    job_id = enqueue_document_cleanup_job(
+        db, document.id, document.organization_id, [generation_id],
+        document.storage_key,
+    )
+    db.commit()
+
+    assert begin_generation_write_intent(
+        db,
+        generation_id,
+        document.id,
+        document.organization_id,
+        attempt_id,
+        settings.qdrant_request_timeout_seconds,
+        settings.qdrant_write_grace_seconds,
+    ) is None
+    assert db.get(DocumentCleanupJob, job_id) is not None

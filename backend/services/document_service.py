@@ -41,6 +41,10 @@ from backend.repositories.organization_repository import (
     get_organization_by_id,
 )
 from backend.repositories.qdrant_repository import QdrantRepository
+from backend.repositories.document_lifecycle_repository import (
+    enqueue_document_cleanup_job,
+    process_document_cleanup_job,
+)
 from backend.services.audit_service import record_audit_event
 from backend.services.bm25_service import invalidate_bm25_index
 from backend.services.storage import LocalStorage
@@ -556,34 +560,47 @@ def delete_document_service(
             "Document cannot be deleted while it is processing"
         )
 
-    try:
-        qdrant_repository.delete_document_chunks(
-            document_id=document.id,
-            organization_id=document.organization_id,
-        )
-    except Exception as exc:
-        raise DocumentDeletionFailedError(
-            "Document vectors could not be purged"
-        ) from exc
-
     storage = LocalStorage(settings.storage_path)
     storage_key = document.storage_key
-
-    delete_document(db=db, document=document)
-    invalidate_bm25_index(organization_id)
-
-    if storage_key:
-        try:
-            storage.delete(storage_key)
-        except Exception:
-            # SQL deletion and vector purge are already committed. A local
-            # file-cleanup failure must not turn a successful delete into an
-            # API error; report it for later operational cleanup instead.
-            logger.warning(
-                "Deleted document file could not be removed",
-                extra={"document_id": document_id},
-                exc_info=True,
+    generation_ids = [
+        row.id
+        for row in (
+            db.query(DocumentProcessingGeneration.id)
+            .filter(
+                DocumentProcessingGeneration.document_id == document.id,
+                DocumentProcessingGeneration.organization_id == document.organization_id,
             )
+            .order_by(DocumentProcessingGeneration.id.asc())
+            .all()
+        )
+    ]
+
+    # Persist the tombstone and all external cleanup scope in the same SQL
+    # transaction as document deletion. The job has no FK and survives cascades.
+    cleanup_job_id = enqueue_document_cleanup_job(
+        db,
+        document.id,
+        document.organization_id,
+        generation_ids,
+        storage_key,
+    )
+    delete_document(db=db, document=document)
+
+    # Best-effort immediate execution. If an upsert is still in flight, or any
+    # external cleanup fails, the durable job remains pending for reconciliation.
+    cleaned = process_document_cleanup_job(
+        db,
+        cleanup_job_id,
+        qdrant_repository,
+        storage,
+    )
+    if not cleaned:
+        logger.warning(
+            "Document deletion cleanup deferred or will be retried",
+            extra={"document_id": document_id, "cleanup_job_id": cleanup_job_id},
+        )
+
+    invalidate_bm25_index(organization_id)
 
     record_audit_event(
         db,

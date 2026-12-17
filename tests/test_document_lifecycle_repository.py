@@ -4,7 +4,6 @@ from backend.core.config import settings
 from backend.db.models import (
     Document,
     DocumentCleanupJob,
-    DocumentGenerationWriteIntent,
     DocumentProcessingGeneration,
     DocumentStatus,
 )
@@ -129,12 +128,13 @@ def test_document_deletion_waits_for_inflight_generation_write(db):
     document.processing_lease_expires_at = None
     db.commit()
 
+    storage_key = document.storage_key
     cleanup_job_id = enqueue_document_cleanup_job(
         db,
         document.id,
         document.organization_id,
         [generation_id],
-        document.storage_key,
+        storage_key,
     )
     db.delete(document)
     db.commit()
@@ -154,9 +154,7 @@ def test_document_deletion_waits_for_inflight_generation_write(db):
     ) is True
 
     assert vectors.records == []
-    assert storage.deleted == [
-        "organizations/1/documents/1/file.pdf"
-    ]
+    assert storage.deleted == [storage_key]
     assert db.get(Document, document.id) is None
     tombstone = db.get(DocumentCleanupJob, cleanup_job_id)
     assert tombstone is not None
@@ -164,7 +162,7 @@ def test_document_deletion_waits_for_inflight_generation_write(db):
 
 
 def test_document_cleanup_failure_is_durable_and_retryable(db):
-    document, attempt_id, generation_id = _staging_generation(
+    document, _, generation_id = _staging_generation(
         db, "cleanup-retry@example.com"
     )
     vectors = _Vectors()
@@ -205,7 +203,7 @@ def test_document_cleanup_failure_is_durable_and_retryable(db):
 
 
 def test_cleanup_never_deletes_the_active_generation(db):
-    document, attempt_id, generation_id = _staging_generation(
+    document, _, generation_id = _staging_generation(
         db, "cleanup-active-generation@example.com"
     )
     generation = db.get(DocumentProcessingGeneration, generation_id)
@@ -231,7 +229,7 @@ def test_cleanup_never_deletes_the_active_generation(db):
 
 
 def test_reconciler_discovers_retired_generations(db):
-    document, attempt_id, generation_id = _staging_generation(
+    document, _, generation_id = _staging_generation(
         db, "cleanup-retired-generation@example.com"
     )
     generation = db.get(DocumentProcessingGeneration, generation_id)

@@ -404,12 +404,16 @@ def process_document_cleanup_job(
                 .first()
             )
             if generation is not None:
+                # Serialize cleanup with generation promotion. Promotion locks
+                # this same document row before changing active_generation_id.
+                # Keep the lock through the external delete/count operation.
                 document = (
                     db.query(Document)
                     .filter(
                         Document.id == job.document_id,
                         Document.organization_id == job.organization_id,
                     )
+                    .with_for_update()
                     .first()
                 )
                 if (

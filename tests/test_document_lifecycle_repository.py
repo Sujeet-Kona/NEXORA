@@ -4,6 +4,7 @@ from backend.core.config import settings
 from backend.db.models import (
     Document,
     DocumentCleanupJob,
+    DocumentGenerationWriteIntent,
     DocumentProcessingGeneration,
     DocumentStatus,
 )
@@ -281,3 +282,46 @@ def test_write_intent_is_rejected_after_document_tombstone(db):
         settings.qdrant_write_grace_seconds,
     ) is None
     assert db.get(DocumentCleanupJob, job_id) is not None
+
+def test_uncertain_write_waits_for_grace_before_cleanup(db):
+    document, attempt_id, generation_id = _staging_generation(
+        db, "cleanup-uncertain-write@example.com"
+    )
+    vectors = _Vectors()
+    storage = _Storage()
+    write_intent_id = _begin_write(db, document, attempt_id, generation_id)
+
+    document.status = DocumentStatus.PENDING
+    document.processing_attempt_id = None
+    document.processing_lease_expires_at = None
+    db.commit()
+    cleanup_job_id = enqueue_document_cleanup_job(
+        db,
+        document.id,
+        document.organization_id,
+        [generation_id],
+        document.storage_key,
+    )
+    db.delete(document)
+    db.commit()
+
+    finish_generation_write_intent(
+        db,
+        write_intent_id,
+        succeeded=False,
+        uncertain_grace_seconds=settings.qdrant_write_grace_seconds,
+    )
+    assert process_document_cleanup_job(
+        db, cleanup_job_id, vectors, storage
+    ) is False
+
+    intent = db.get(
+        DocumentGenerationWriteIntent, write_intent_id
+    )
+    intent.expires_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    db.commit()
+
+    assert process_document_cleanup_job(
+        db, cleanup_job_id, vectors, storage
+    ) is True
+

@@ -15,6 +15,7 @@ from backend.repositories.document_lifecycle_repository import (
     begin_generation_write_intent,
     enqueue_document_cleanup_job,
     enqueue_generation_cleanup_job,
+    enqueue_storage_cleanup_job,
     finish_generation_write_intent,
     process_document_cleanup_job,
     reconcile_document_cleanup_jobs,
@@ -387,4 +388,34 @@ def test_replacement_retires_stale_staging_and_waits_for_write(db):
         db, cleanup_job.id, vectors, _Storage()
     ) is True
     assert vectors.records == []
+
+def test_superseded_file_cleanup_failure_is_durable_and_retryable(db):
+    document, _, _ = _staging_generation(
+        db, "cleanup-storage-retry@example.com"
+    )
+    storage = _Storage()
+    storage.fail_delete = True
+    job_id = enqueue_storage_cleanup_job(
+        db,
+        document.id,
+        document.organization_id,
+        document.storage_key,
+    )
+    db.commit()
+
+    assert process_document_cleanup_job(
+        db, job_id, _Vectors(), storage
+    ) is False
+    job = db.get(DocumentCleanupJob, job_id)
+    assert job.status == "pending"
+    assert job.attempts == 1
+    assert job.last_error is not None
+
+    storage.fail_delete = False
+    job.next_attempt_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    db.commit()
+    assert process_document_cleanup_job(
+        db, job_id, _Vectors(), storage
+    ) is True
+    assert storage.deleted == [document.storage_key]
 

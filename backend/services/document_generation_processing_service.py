@@ -31,6 +31,10 @@ from backend.services.document_chunking import split_document
 from backend.services.document_extraction import extract_document
 from backend.services.embedding_service import EmbeddingService
 from backend.repositories.qdrant_repository import QdrantRepository
+from backend.repositories.document_lifecycle_repository import (
+    begin_generation_write_intent,
+    finish_generation_write_intent,
+)
 from backend.services.storage import LocalStorage
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -94,6 +98,7 @@ def process_document_generation(
     generation_id = None
     organization_id = None
     document = None
+    qdrant_write_in_flight = False
     try:
         from backend.db.models import Document
 
@@ -193,9 +198,42 @@ def process_document_generation(
                         db, generation_id, document_id, organization_id, attempt_id
                     )
                     return False
-                qdrant_repository.upsert_generation_chunks(
-                    records[upsert_start:upsert_start + settings.qdrant_upsert_batch_size]
+                write_intent_id = begin_generation_write_intent(
+                    db,
+                    generation_id,
+                    document_id,
+                    organization_id,
+                    attempt_id,
+                    settings.qdrant_request_timeout_seconds,
+                    settings.qdrant_write_grace_seconds,
                 )
+                if write_intent_id is None:
+                    _abandon_staging_if_owned_by_attempt(
+                        db, generation_id, document_id, organization_id, attempt_id
+                    )
+                    return False
+
+                qdrant_write_in_flight = True
+                try:
+                    qdrant_repository.upsert_generation_chunks(
+                        records[upsert_start:upsert_start + settings.qdrant_upsert_batch_size]
+                    )
+                except Exception:
+                    finish_generation_write_intent(
+                        db,
+                        write_intent_id,
+                        succeeded=False,
+                        uncertain_grace_seconds=settings.qdrant_write_grace_seconds,
+                    )
+                    raise
+                else:
+                    finish_generation_write_intent(
+                        db,
+                        write_intent_id,
+                        succeeded=True,
+                        uncertain_grace_seconds=settings.qdrant_write_grace_seconds,
+                    )
+                    qdrant_write_in_flight = False
 
         if not _renew(db, document_id, attempt_id):
             _abandon_staging_if_owned_by_attempt(
@@ -243,24 +281,32 @@ def process_document_generation(
     except Exception as exc:
         db.rollback()
         if generation_id is not None and organization_id is not None:
-            try:
-                retired = retire_failed_staging_generation(
-                    db,
-                    generation_id,
-                    document_id,
-                    organization_id,
-                    attempt_id,
+            if qdrant_write_in_flight:
+                # A timeout does not prove Qdrant rejected the request. Keep
+                # the durable write intent uncertain and let cleanup wait for
+                # its expiry before issuing a generation-scoped delete.
+                _abandon_staging_if_owned_by_attempt(
+                    db, generation_id, document_id, organization_id, attempt_id
                 )
-                if retired:
-                    db.commit()
-                else:
+            else:
+                try:
+                    retired = retire_failed_staging_generation(
+                        db,
+                        generation_id,
+                        document_id,
+                        organization_id,
+                        attempt_id,
+                    )
+                    if retired:
+                        db.commit()
+                    else:
+                        db.rollback()
+                except Exception:
                     db.rollback()
-            except Exception:
-                db.rollback()
-                logger.exception(
-                    "Failed to retire candidate generation",
-                    extra={"document_id": document_id, "generation_id": generation_id},
-                )
+                    logger.exception(
+                        "Failed to retire candidate generation",
+                        extra={"document_id": document_id, "generation_id": generation_id},
+                    )
         # Never change state after ownership/lease loss. Failure finalization
         # itself is guarded by the same token and expiry.
         finalized = finalize_document_processing_attempt(

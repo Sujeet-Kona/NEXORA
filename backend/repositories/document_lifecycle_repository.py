@@ -444,6 +444,14 @@ def process_document_cleanup_job(
                 document_id=job.document_id,
                 organization_id=job.organization_id,
             )
+            remaining_legacy = qdrant_repository.count_legacy_document_chunks(
+                document_id=job.document_id,
+                organization_id=job.organization_id,
+            )
+            if remaining_legacy != 0:
+                raise RuntimeError(
+                    f"Document cleanup left {remaining_legacy} legacy vectors"
+                )
             if job.storage_key:
                 storage.delete(job.storage_key)
         elif job.job_type == "legacy":

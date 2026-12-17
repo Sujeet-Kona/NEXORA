@@ -367,7 +367,7 @@ def test_admin_can_delete_document(db):
     )
 
     qdrant = Mock()
-    qdrant.count_legacy_document_chunks.return_value = 0
+    qdrant.count_document_chunks.return_value = 0
 
     delete_document_service(
         db=db,

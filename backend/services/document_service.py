@@ -356,12 +356,26 @@ def upload_document_version_service(
         raise DocumentUploadFailedError("Document upload failed") from exc
 
     for cleanup_job_id in (legacy_cleanup_job_id, storage_cleanup_job_id):
-        if cleanup_job_id is not None and not process_document_cleanup_job(
-            db,
-            cleanup_job_id,
-            qdrant_repository,
-            storage,
-        ):
+        if cleanup_job_id is None:
+            continue
+        try:
+            cleaned = process_document_cleanup_job(
+                db,
+                cleanup_job_id,
+                qdrant_repository,
+                storage,
+            )
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Document replacement cleanup runner failed",
+                extra={
+                    "document_id": document.id,
+                    "cleanup_job_id": cleanup_job_id,
+                },
+            )
+            cleaned = False
+        if not cleaned:
             logger.warning(
                 "Document replacement cleanup deferred or will be retried",
                 extra={
@@ -595,12 +609,20 @@ def delete_document_service(
 
     # Best-effort immediate execution. If an upsert is still in flight, or any
     # external cleanup fails, the durable job remains pending for reconciliation.
-    cleaned = process_document_cleanup_job(
-        db,
-        cleanup_job_id,
-        qdrant_repository,
-        storage,
-    )
+    try:
+        cleaned = process_document_cleanup_job(
+            db,
+            cleanup_job_id,
+            qdrant_repository,
+            storage,
+        )
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Document deletion cleanup runner failed",
+            extra={"document_id": document_id, "cleanup_job_id": cleanup_job_id},
+        )
+        cleaned = False
     if not cleaned:
         logger.warning(
             "Document deletion cleanup deferred or will be retried",

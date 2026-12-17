@@ -61,10 +61,22 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_unique_constraint(
-        "uq_document_cleanup_job_scope",
+    # Partial indexes avoid PostgreSQL treating NULL values as distinct.
+    op.create_index(
+        "uq_document_cleanup_generation_scope",
         "document_cleanup_jobs",
-        ["job_type", "generation_id", "document_id", "organization_id"],
+        ["generation_id", "document_id", "organization_id"],
+        unique=True,
+        postgresql_where=sa.text("job_type = 'generation'"),
+        sqlite_where=sa.text("job_type = 'generation'"),
+    )
+    op.create_index(
+        "uq_document_cleanup_document_tombstone",
+        "document_cleanup_jobs",
+        ["document_id", "organization_id"],
+        unique=True,
+        postgresql_where=sa.text("job_type = 'document'"),
+        sqlite_where=sa.text("job_type = 'document'"),
     )
     op.create_index(
         "ix_document_cleanup_jobs_due",
@@ -84,10 +96,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        "uq_document_cleanup_job_scope",
-        "document_cleanup_jobs",
-        type_="unique",
+    op.drop_index(
+        "uq_document_cleanup_document_tombstone",
+        table_name="document_cleanup_jobs",
+    )
+    op.drop_index(
+        "uq_document_cleanup_generation_scope",
+        table_name="document_cleanup_jobs",
     )
     op.drop_index(
         "ix_document_cleanup_jobs_generation",

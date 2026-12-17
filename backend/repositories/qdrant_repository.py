@@ -242,6 +242,39 @@ class QdrantRepository:
 
         _do()
 
+    def count_legacy_document_chunks(
+        self,
+        document_id: int,
+        organization_id: int,
+    ) -> int:
+        """Count only legacy vectors for one document and tenant."""
+        self.ensure_collection()
+
+        @self._wrap("legacy count", organization_id=organization_id)
+        def _do():
+            result = self.client.count(
+                collection_name=settings.qdrant_collection,
+                count_filter=models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="organization_id",
+                            match=models.MatchValue(value=organization_id),
+                        ),
+                        models.FieldCondition(
+                            key="document_id",
+                            match=models.MatchValue(value=document_id),
+                        ),
+                        models.IsEmptyCondition(
+                            is_empty=models.PayloadField(key="generation_id"),
+                        ),
+                    ]
+                ),
+                exact=True,
+            )
+            return result.count
+
+        return _do()
+
     def search(
         self,
         query_vector: list[float],

@@ -233,6 +233,54 @@ def enqueue_document_cleanup_job(
     return job_id
 
 
+def enqueue_legacy_cleanup_job(
+    db: Session,
+    document_id: int,
+    organization_id: int,
+) -> str:
+    """Queue legacy-vector cleanup after a committed document replacement."""
+    job_id = str(uuid4())
+    db.add(
+        DocumentCleanupJob(
+            id=job_id,
+            job_type="legacy",
+            document_id=document_id,
+            organization_id=organization_id,
+            status="pending",
+            attempts=0,
+            next_attempt_at=_now(),
+        )
+    )
+    db.flush()
+    return job_id
+
+
+def enqueue_storage_cleanup_job(
+    db: Session,
+    document_id: int,
+    organization_id: int,
+    storage_key: str | None,
+) -> str | None:
+    """Queue deletion of a superseded file in the same transaction as replace."""
+    if not storage_key:
+        return None
+    job_id = str(uuid4())
+    db.add(
+        DocumentCleanupJob(
+            id=job_id,
+            job_type="storage",
+            document_id=document_id,
+            organization_id=organization_id,
+            storage_key=storage_key,
+            status="pending",
+            attempts=0,
+            next_attempt_at=_now(),
+        )
+    )
+    db.flush()
+    return job_id
+
+
 def _active_write_deadline(
     db: Session,
     generation_ids: list[str],
@@ -396,6 +444,22 @@ def process_document_cleanup_job(
                 document_id=job.document_id,
                 organization_id=job.organization_id,
             )
+            if job.storage_key:
+                storage.delete(job.storage_key)
+        elif job.job_type == "legacy":
+            qdrant_repository.delete_legacy_document_chunks(
+                document_id=job.document_id,
+                organization_id=job.organization_id,
+            )
+            remaining = qdrant_repository.count_legacy_document_chunks(
+                document_id=job.document_id,
+                organization_id=job.organization_id,
+            )
+            if remaining != 0:
+                raise RuntimeError(
+                    f"Legacy cleanup left {remaining} Qdrant vectors"
+                )
+        elif job.job_type == "storage":
             if job.storage_key:
                 storage.delete(job.storage_key)
         else:

@@ -578,3 +578,83 @@ class AuditLog(Base):
         default=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+class DocumentGenerationWriteIntent(Base):
+    """Durable record of a Qdrant write that may still complete externally.
+
+    These rows intentionally have no foreign keys: document deletion must not
+    erase evidence of a request that can still arrive at Qdrant.
+    """
+
+    __tablename__ = "document_generation_write_intents"
+
+    __table_args__ = (
+        Index(
+            "ix_generation_write_intents_scope_expiry",
+            "generation_id",
+            "status",
+            "expires_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    generation_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    document_id: Mapped[int] = mapped_column(nullable=False)
+    organization_id: Mapped[int] = mapped_column(nullable=False)
+    attempt_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default="in_flight", server_default="in_flight",
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class DocumentCleanupJob(Base):
+    """Durable, retryable cleanup intent and document-deletion tombstone.
+
+    Rows intentionally survive document and generation cascades. A completed
+    document job remains as a tombstone so an old worker cannot start another
+    generation write for the deleted document.
+    """
+
+    __tablename__ = "document_cleanup_jobs"
+
+    __table_args__ = (
+        Index("ix_document_cleanup_jobs_due", "status", "next_attempt_at"),
+        Index(
+            "ix_document_cleanup_jobs_document",
+            "document_id", "organization_id", "job_type",
+        ),
+        Index(
+            "ix_document_cleanup_jobs_generation",
+            "generation_id", "job_type",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    job_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    generation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    generation_ids: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    document_id: Mapped[int] = mapped_column(nullable=False)
+    organization_id: Mapped[int] = mapped_column(nullable=False)
+    storage_key: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", server_default="pending", nullable=False,
+    )
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0", nullable=False)
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    lease_token: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc), nullable=False,
+    )
+

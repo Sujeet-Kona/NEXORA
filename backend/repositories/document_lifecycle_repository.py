@@ -134,6 +134,29 @@ def finish_generation_write_intent(
         intent.expires_at = now + timedelta(seconds=uncertain_grace_seconds)
     db.commit()
 
+    if succeeded:
+        # Wake any cleanup job that was waiting on this generation instead of
+        # forcing it to sleep until the original write-intent expiry.
+        waiting_jobs = (
+            db.query(DocumentCleanupJob)
+            .filter(
+                DocumentCleanupJob.document_id == intent.document_id,
+                DocumentCleanupJob.organization_id == intent.organization_id,
+                DocumentCleanupJob.status == "pending",
+            )
+            .all()
+        )
+        for job in waiting_jobs:
+            if (
+                job.job_type == "generation"
+                and job.generation_id == intent.generation_id
+            ) or (
+                job.job_type == "document"
+                and intent.generation_id in (job.generation_ids or [])
+            ):
+                job.next_attempt_at = now
+        db.commit()
+
 
 def enqueue_generation_cleanup_job(
     db: Session,

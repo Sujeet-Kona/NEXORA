@@ -624,6 +624,13 @@ class DocumentCleanupJob(Base):
     __tablename__ = "document_cleanup_jobs"
 
     __table_args__ = (
+        UniqueConstraint(
+            "job_type",
+            "generation_id",
+            "document_id",
+            "organization_id",
+            name="uq_document_cleanup_job_scope",
+        ),
         Index("ix_document_cleanup_jobs_due", "status", "next_attempt_at"),
         Index(
             "ix_document_cleanup_jobs_document",

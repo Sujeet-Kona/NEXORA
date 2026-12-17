@@ -286,6 +286,10 @@ def test_delayed_generation_upsert_is_cleaned_after_document_tombstone(
             ) == 0
         finally:
             release_upsert.set()
+            try:
+                pending_write.result(timeout=30)
+            except Exception:
+                pass
             monkeypatch.setattr(real_qdrant.client, "upsert", original_upsert)
             real_qdrant.delete_generation_chunks(
                 generation_id, document.id, organization.id

@@ -242,6 +242,36 @@ class QdrantRepository:
 
         _do()
 
+    def count_document_chunks(
+        self,
+        document_id: int,
+        organization_id: int,
+    ) -> int:
+        """Count every vector owned by one document and tenant."""
+        self.ensure_collection()
+
+        @self._wrap("document count", organization_id=organization_id)
+        def _do():
+            result = self.client.count(
+                collection_name=settings.qdrant_collection,
+                count_filter=models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="organization_id",
+                            match=models.MatchValue(value=organization_id),
+                        ),
+                        models.FieldCondition(
+                            key="document_id",
+                            match=models.MatchValue(value=document_id),
+                        ),
+                    ]
+                ),
+                exact=True,
+            )
+            return result.count
+
+        return _do()
+
     def count_legacy_document_chunks(
         self,
         document_id: int,

@@ -1,5 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+from sqlalchemy.exc import IntegrityError
+
 from backend.core.config import settings
 from backend.db.models import (
     Document,
@@ -418,4 +421,53 @@ def test_superseded_file_cleanup_failure_is_durable_and_retryable(db):
         db, job_id, _Vectors(), storage
     ) is True
     assert storage.deleted == [document.storage_key]
+
+def test_cleanup_scope_indexes_reject_duplicate_generation_and_tombstone_rows(db):
+    document, _, generation_id = _staging_generation(
+        db, "cleanup-unique-scope@example.com"
+    )
+    generation_job_id = enqueue_generation_cleanup_job(
+        db, generation_id, document.id, document.organization_id
+    )
+    db.commit()
+    assert enqueue_generation_cleanup_job(
+        db, generation_id, document.id, document.organization_id
+    ) == generation_job_id
+
+    tombstone_id = enqueue_document_cleanup_job(
+        db, document.id, document.organization_id,
+        [generation_id], document.storage_key,
+    )
+    db.commit()
+    assert enqueue_document_cleanup_job(
+        db, document.id, document.organization_id,
+        [generation_id], document.storage_key,
+    ) == tombstone_id
+
+    db.add(DocumentCleanupJob(
+        id="duplicate-generation-job",
+        job_type="generation",
+        generation_id=generation_id,
+        document_id=document.id,
+        organization_id=document.organization_id,
+        status="pending",
+        attempts=0,
+        next_attempt_at=datetime.now(timezone.utc).replace(tzinfo=None),
+    ))
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+
+    db.add(DocumentCleanupJob(
+        id="duplicate-document-tombstone",
+        job_type="document",
+        document_id=document.id,
+        organization_id=document.organization_id,
+        status="pending",
+        attempts=0,
+        next_attempt_at=datetime.now(timezone.utc).replace(tzinfo=None),
+    ))
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
 

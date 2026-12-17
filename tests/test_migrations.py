@@ -187,6 +187,12 @@ def test_migration_upgrade_creates_users_table(
     # These records must survive deletion of their document/generation rows.
     assert inspector.get_foreign_keys("document_generation_write_intents") == []
     assert inspector.get_foreign_keys("document_cleanup_jobs") == []
+    cleanup_indexes = {
+        index["name"]
+        for index in inspector.get_indexes("document_cleanup_jobs")
+    }
+    assert "uq_document_cleanup_generation_scope" in cleanup_indexes
+    assert "uq_document_cleanup_document_tombstone" in cleanup_indexes
 
     chunk_columns = {
         column["name"]

@@ -21,11 +21,13 @@ class QdrantRepository:
         elif settings.qdrant_api_key:
             self.client = QdrantClient(
                 url=settings.qdrant_url,
+                timeout=settings.qdrant_request_timeout_seconds,
                 api_key=settings.qdrant_api_key,
             )
         else:
             self.client = QdrantClient(
                 url=settings.qdrant_url,
+                timeout=settings.qdrant_request_timeout_seconds,
             )
 
     @staticmethod

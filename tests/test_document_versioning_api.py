@@ -5,6 +5,7 @@ import pytest
 from backend.core.config import settings
 from backend.db.models import (
     Document,
+    DocumentCleanupJob,
     OrganizationMembership,
     OrganizationRole,
     User,
@@ -315,8 +316,10 @@ def test_upload_version_replaces_file_and_bumps_version(
 
     original_key = _storage_key(db, document_id)
 
+    qdrant = Mock()
+    qdrant.count_legacy_document_chunks.return_value = 0
     app.dependency_overrides[get_qdrant_repository] = (
-        lambda: Mock()
+        lambda: qdrant
     )
 
     response = upload_version(
@@ -414,6 +417,7 @@ def test_upload_version_purges_existing_chunks_and_vectors(
     db.commit()
 
     qdrant = Mock()
+    qdrant.count_legacy_document_chunks.return_value = 0
 
     app.dependency_overrides[get_qdrant_repository] = (
         lambda: qdrant
@@ -483,8 +487,10 @@ def test_upload_version_schedules_background_processing(
 
     recorded_background_tasks.clear()
 
+    qdrant = Mock()
+    qdrant.count_legacy_document_chunks.return_value = 0
     app.dependency_overrides[get_qdrant_repository] = (
-        lambda: Mock()
+        lambda: qdrant
     )
 
     response = upload_version(
@@ -796,7 +802,7 @@ def test_upload_version_unknown_document_returns_404(
     }
 
 
-def test_upload_version_fails_when_vectors_cannot_be_purged(
+def test_upload_version_persists_when_legacy_cleanup_must_be_retried(
     client,
     db,
     tmp_path,
@@ -849,32 +855,46 @@ def test_upload_version_fails_when_vectors_cannot_be_purged(
         b"%PDF-1.7 replacement",
     )
 
-    assert response.status_code == 503
-    assert response.json() == {
-        "detail": (
-            "Existing document vectors could not be purged"
-        )
-    }
-
-    assert stored_file_names(
-        tmp_path,
-        organization_id,
-        document_id,
-    ) == [original_key.split("/")[-1]]
-
-    assert (tmp_path / original_key).exists()
+    # The new version commits with a durable legacy-vector cleanup job.
+    # Qdrant failure no longer rolls back SQL after a potentially partial purge.
+    assert response.status_code == 201
+    assert response.json()["version"] == 2
 
     db.expire_all()
-
     stored_document = (
         db.query(Document)
         .filter(Document.id == document_id)
         .first()
     )
+    assert stored_document.version == 2
+    assert stored_document.name == "replacement.pdf"
+    assert stored_document.storage_key != original_key
+    assert not (tmp_path / original_key).exists()
+    assert (tmp_path / stored_document.storage_key).exists()
 
-    assert stored_document.version == 1
-    assert stored_document.name == "original.pdf"
-    assert stored_document.storage_key == original_key
+    legacy_job = (
+        db.query(DocumentCleanupJob)
+        .filter(
+            DocumentCleanupJob.job_type == "legacy",
+            DocumentCleanupJob.document_id == document_id,
+            DocumentCleanupJob.organization_id == organization_id,
+        )
+        .one()
+    )
+    storage_job = (
+        db.query(DocumentCleanupJob)
+        .filter(
+            DocumentCleanupJob.job_type == "storage",
+            DocumentCleanupJob.document_id == document_id,
+            DocumentCleanupJob.organization_id == organization_id,
+        )
+        .one()
+    )
+    assert legacy_job.status == "pending"
+    assert legacy_job.attempts == 1
+    assert legacy_job.last_error is not None
+    assert storage_job.status == "completed"
+    qdrant.count_legacy_document_chunks.assert_not_called()
 
 
 def test_upload_version_rejects_invalid_content(

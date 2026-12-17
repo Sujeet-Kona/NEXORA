@@ -353,7 +353,34 @@ def upload_document_version_service(
     except Exception as exc:
         db.rollback()
         if new_storage_key:
-            storage.delete(new_storage_key)
+            try:
+                storage.delete(new_storage_key)
+            except Exception:
+                # If rollback cleanup also fails, persist an orphan-file job
+                # outside the failed replacement transaction.
+                db.rollback()
+                try:
+                    orphan_job_id = enqueue_storage_cleanup_job(
+                        db,
+                        document.id,
+                        document.organization_id,
+                        new_storage_key,
+                    )
+                    db.commit()
+                    logger.warning(
+                        "Unreferenced replacement file queued for cleanup",
+                        extra={
+                            "document_id": document.id,
+                            "cleanup_job_id": orphan_job_id,
+                        },
+                        exc_info=True,
+                    )
+                except Exception:
+                    db.rollback()
+                    logger.exception(
+                        "Could not persist cleanup for an unreferenced upload",
+                        extra={"document_id": document.id},
+                    )
         raise DocumentUploadFailedError("Document upload failed") from exc
 
     for cleanup_job_id in (legacy_cleanup_job_id, storage_cleanup_job_id):

@@ -43,6 +43,8 @@ from backend.repositories.organization_repository import (
 from backend.repositories.qdrant_repository import QdrantRepository
 from backend.repositories.document_lifecycle_repository import (
     enqueue_document_cleanup_job,
+    enqueue_legacy_cleanup_job,
+    enqueue_storage_cleanup_job,
     process_document_cleanup_job,
 )
 from backend.services.audit_service import record_audit_event
@@ -308,6 +310,8 @@ def upload_document_version_service(
     storage = LocalStorage(settings.storage_path)
     previous_storage_key = document.storage_key
     new_storage_key = None
+    legacy_cleanup_job_id = None
+    storage_cleanup_job_id = None
 
     try:
         new_storage_key = storage.save(
@@ -317,20 +321,23 @@ def upload_document_version_service(
             content=content,
         )
 
-        try:
-            qdrant_repository.delete_legacy_document_chunks(
-                document_id=document.id,
-                organization_id=document.organization_id,
-            )
-        except Exception as exc:
-            raise DocumentDeletionFailedError(
-                "Existing document vectors could not be purged"
-            ) from exc
-
         delete_chunks_for_document(
             db=db,
             document_id=document.id,
             organization_id=document.organization_id,
+        )
+
+        # Persist external cleanup intents in the same transaction as the
+        # document-version update. A Qdrant/filesystem outage must not leave
+        # SQL committed with an untracked external artifact.
+        legacy_cleanup_job_id = enqueue_legacy_cleanup_job(
+            db, document.id, document.organization_id
+        )
+        storage_cleanup_job_id = enqueue_storage_cleanup_job(
+            db,
+            document.id,
+            document.organization_id,
+            previous_storage_key,
         )
 
         updated_document = replace_document_file(
@@ -342,28 +349,28 @@ def upload_document_version_service(
             content_type=content_type,
         )
 
-    except DocumentDeletionFailedError:
-        db.rollback()
-        if new_storage_key:
-            storage.delete(new_storage_key)
-        raise
-
     except Exception as exc:
         db.rollback()
         if new_storage_key:
             storage.delete(new_storage_key)
         raise DocumentUploadFailedError("Document upload failed") from exc
 
-    invalidate_bm25_index(organization_id)
-
-    if previous_storage_key:
-        try:
-            storage.delete(previous_storage_key)
-        except Exception:
+    for cleanup_job_id in (legacy_cleanup_job_id, storage_cleanup_job_id):
+        if cleanup_job_id is not None and not process_document_cleanup_job(
+            db,
+            cleanup_job_id,
+            qdrant_repository,
+            storage,
+        ):
             logger.warning(
-                "Previous document version file could not be deleted",
-                extra={"document_id": document.id},
+                "Document replacement cleanup deferred or will be retried",
+                extra={
+                    "document_id": document.id,
+                    "cleanup_job_id": cleanup_job_id,
+                },
             )
+
+    invalidate_bm25_index(organization_id)
 
     record_audit_event(
         db,

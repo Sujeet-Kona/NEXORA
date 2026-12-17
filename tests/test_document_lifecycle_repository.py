@@ -22,6 +22,7 @@ from backend.repositories.document_lifecycle_repository import (
 from backend.repositories.document_repository import (
     claim_document_processing_attempt,
     create_document,
+    replace_document_file,
 )
 from tests.document_processing_service_cases import (
     create_organization_service,
@@ -333,4 +334,57 @@ def test_uncertain_write_waits_for_grace_before_cleanup(db):
     assert process_document_cleanup_job(
         db, cleanup_job_id, vectors, storage
     ) is True
+
+def test_replacement_retires_stale_staging_and_waits_for_write(db):
+    document, attempt_id, generation_id = _staging_generation(
+        db, "cleanup-replacement-inflight@example.com"
+    )
+    vectors = _Vectors()
+    vectors.records.append(
+        (generation_id, [0.1], document.organization_id, document.id, 0, 1)
+    )
+    write_intent_id = _begin_write(db, document, attempt_id, generation_id)
+
+    # Simulate a recovered PENDING row that still carries stale attempt
+    # metadata. Replacement must invalidate it and queue generation cleanup.
+    document.status = DocumentStatus.PENDING
+    db.commit()
+    updated = replace_document_file(
+        db,
+        document,
+        name="replacement.pdf",
+        storage_key="organizations/replacement.pdf",
+        file_size=123,
+        content_type="application/pdf",
+    )
+
+    generation = db.get(DocumentProcessingGeneration, generation_id)
+    cleanup_job = (
+        db.query(DocumentCleanupJob)
+        .filter(
+            DocumentCleanupJob.job_type == "generation",
+            DocumentCleanupJob.generation_id == generation_id,
+        )
+        .one()
+    )
+    assert updated.version == 2
+    assert updated.processing_attempt_id is None
+    assert updated.processing_lease_expires_at is None
+    assert generation.status == "abandoned"
+    assert cleanup_job.status == "pending"
+    assert len(vectors.records) == 1
+
+    assert process_document_cleanup_job(
+        db, cleanup_job.id, vectors, _Storage()
+    ) is False
+    finish_generation_write_intent(
+        db,
+        write_intent_id,
+        succeeded=True,
+        uncertain_grace_seconds=settings.qdrant_write_grace_seconds,
+    )
+    assert process_document_cleanup_job(
+        db, cleanup_job.id, vectors, _Storage()
+    ) is True
+    assert vectors.records == []
 

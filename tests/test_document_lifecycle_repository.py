@@ -60,6 +60,9 @@ class _Vectors:
             if not (row[2] == organization_id and row[3] == document_id)
         ]
 
+    def count_legacy_document_chunks(self, document_id, organization_id):
+        return 0
+
 
 class _Storage:
     def __init__(self):

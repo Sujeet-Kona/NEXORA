@@ -61,6 +61,11 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
+    op.create_unique_constraint(
+        "uq_document_cleanup_job_scope",
+        "document_cleanup_jobs",
+        ["job_type", "generation_id", "document_id", "organization_id"],
+    )
     op.create_index(
         "ix_document_cleanup_jobs_due",
         "document_cleanup_jobs",
@@ -79,6 +84,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_constraint(
+        "uq_document_cleanup_job_scope",
+        "document_cleanup_jobs",
+        type_="unique",
+    )
     op.drop_index(
         "ix_document_cleanup_jobs_generation",
         table_name="document_cleanup_jobs",

@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     embedding_dimension: int = 1024
     embedding_batch_size: int = 32
     qdrant_upsert_batch_size: int = 32
+    qdrant_request_timeout_seconds: int = Field(default=30, ge=1, le=300)
+    qdrant_write_grace_seconds: int = Field(default=30, ge=1, le=600)
 
     qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: str | None = None

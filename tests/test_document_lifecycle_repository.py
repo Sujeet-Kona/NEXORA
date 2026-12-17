@@ -63,6 +63,12 @@ class _Vectors:
     def count_legacy_document_chunks(self, document_id, organization_id):
         return 0
 
+    def count_document_chunks(self, document_id, organization_id):
+        return sum(
+            row[2] == organization_id and row[3] == document_id
+            for row in self.records
+        )
+
 
 class _Storage:
     def __init__(self):

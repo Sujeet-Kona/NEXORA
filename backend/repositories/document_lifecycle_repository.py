@@ -394,33 +394,24 @@ def process_document_cleanup_job(
 
     try:
         if job.job_type == "generation":
-            generation = (
-                db.query(DocumentProcessingGeneration)
+            # Serialize cleanup with generation promotion. Promotion locks
+            # this same document row before changing active_generation_id.
+            # Keep the lock through the external delete/count operation, and
+            # check the pointer even if its generation row is unexpectedly absent.
+            document = (
+                db.query(Document)
                 .filter(
-                    DocumentProcessingGeneration.id == job.generation_id,
-                    DocumentProcessingGeneration.document_id == job.document_id,
-                    DocumentProcessingGeneration.organization_id == job.organization_id,
+                    Document.id == job.document_id,
+                    Document.organization_id == job.organization_id,
                 )
+                .with_for_update()
                 .first()
             )
-            if generation is not None:
-                # Serialize cleanup with generation promotion. Promotion locks
-                # this same document row before changing active_generation_id.
-                # Keep the lock through the external delete/count operation.
-                document = (
-                    db.query(Document)
-                    .filter(
-                        Document.id == job.document_id,
-                        Document.organization_id == job.organization_id,
-                    )
-                    .with_for_update()
-                    .first()
-                )
-                if (
-                    document is not None
-                    and document.active_generation_id == job.generation_id
-                ):
-                    raise RuntimeError("Refusing to clean the active generation")
+            if (
+                document is not None
+                and document.active_generation_id == job.generation_id
+            ):
+                raise RuntimeError("Refusing to clean the active generation")
 
             qdrant_repository.delete_generation_chunks(
                 generation_id=job.generation_id,

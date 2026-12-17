@@ -10,6 +10,7 @@ from sqlalchemy import (
     Index,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -624,12 +625,22 @@ class DocumentCleanupJob(Base):
     __tablename__ = "document_cleanup_jobs"
 
     __table_args__ = (
-        UniqueConstraint(
-            "job_type",
+        Index(
+            "uq_document_cleanup_generation_scope",
             "generation_id",
             "document_id",
             "organization_id",
-            name="uq_document_cleanup_job_scope",
+            unique=True,
+            postgresql_where=text("job_type = 'generation'"),
+            sqlite_where=text("job_type = 'generation'"),
+        ),
+        Index(
+            "uq_document_cleanup_document_tombstone",
+            "document_id",
+            "organization_id",
+            unique=True,
+            postgresql_where=text("job_type = 'document'"),
+            sqlite_where=text("job_type = 'document'"),
         ),
         Index("ix_document_cleanup_jobs_due", "status", "next_attempt_at"),
         Index(

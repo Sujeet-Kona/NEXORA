@@ -16,6 +16,7 @@ This is the current-status reference for the generation-based document lifecycle
 - Qdrant requests use an explicit client timeout. The intent expiry includes a separate grace period; uncertain outcomes remain cleanup blockers until that expiry.
 - Document deletion writes a durable cleanup tombstone containing document/tenant scope, generation IDs, and storage key in the same transaction as SQL document deletion. The tombstone has no FK and is retained after completion.
 - The tombstone blocks later write-intent admission. Cleanup waits for active/uncertain intents, then deletes generation-scoped vectors, verifies zero remaining vectors, removes document-wide legacy vectors and local storage, and retries failures with backoff.
+- Version replacement now commits legacy-vector and superseded-file cleanup jobs together with the new document metadata. Legacy vector cleanup is count-verified; a Qdrant/filesystem outage no longer rolls back a committed replacement or loses its cleanup scope.
 - A periodic in-process reconciler claims due SQL cleanup jobs and discovers retired, failed, and abandoned generations. The cleanup intent itself is durable across process restarts; indexing still uses FastAPI background tasks.
 - Failed-generation cleanup now enqueues durable work rather than performing a one-shot Qdrant delete/count from the repository helper.
 - The real-Qdrant barrier test pauses an upsert before the Qdrant client call, performs logical deletion, releases the write, and verifies that reconciliation removes the late vector.

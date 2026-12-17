@@ -499,9 +499,9 @@ def list_abandoned_generation_cleanup_candidates(
 ) -> list[DocumentProcessingGeneration]:
     """List inactive abandoned, failed, or retired generations for cleanup.
 
-    This is discovery only: it does not lock rows, delete artifacts, or
-    claim cleanup ownership. A cleanup worker must introduce a durable claim
-    and stale-worker write fencing before performing external deletion.
+    This is a read-only discovery helper for the durable lifecycle reconciler.
+    Deleted documents are covered by independent tombstone jobs because their
+    generation rows no longer exist after SQL cascades.
     """
     if limit <= 0:
         return []

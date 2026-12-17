@@ -234,6 +234,12 @@ def process_document_generation(
                         uncertain_grace_seconds=settings.qdrant_write_grace_seconds,
                     )
                     qdrant_write_in_flight = False
+                # Recheck ownership after the external write has returned.
+                if not _renew(db, document_id, attempt_id):
+                    _abandon_staging_if_owned_by_attempt(
+                        db, generation_id, document_id, organization_id, attempt_id
+                    )
+                    return False
 
         if not _renew(db, document_id, attempt_id):
             _abandon_staging_if_owned_by_attempt(
@@ -301,6 +307,13 @@ def process_document_generation(
                         db.commit()
                     else:
                         db.rollback()
+                        # The lease may have expired after the last completed
+                        # Qdrant write. Retire this inactive candidate so the
+                        # durable reconciler can clean it without touching the
+                        # previous active generation.
+                        _abandon_staging_if_owned_by_attempt(
+                            db, generation_id, document_id, organization_id, attempt_id
+                        )
                 except Exception:
                     db.rollback()
                     logger.exception(

@@ -9,6 +9,7 @@ idempotent deletes and retries failures.
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.db.models import (
@@ -179,19 +180,36 @@ def enqueue_generation_cleanup_job(
         return existing.id
 
     job_id = str(uuid4())
-    db.add(
-        DocumentCleanupJob(
-            id=job_id,
-            job_type="generation",
-            generation_id=generation_id,
-            document_id=document_id,
-            organization_id=organization_id,
-            status="pending",
-            attempts=0,
-            next_attempt_at=_now(),
+    try:
+        with db.begin_nested():
+            db.add(
+                DocumentCleanupJob(
+                    id=job_id,
+                    job_type="generation",
+                    generation_id=generation_id,
+                    document_id=document_id,
+                    organization_id=organization_id,
+                    status="pending",
+                    attempts=0,
+                    next_attempt_at=_now(),
+                )
+            )
+            db.flush()
+    except IntegrityError:
+        # A concurrent reconciler may have inserted the same scoped job.
+        existing = (
+            db.query(DocumentCleanupJob)
+            .filter(
+                DocumentCleanupJob.job_type == "generation",
+                DocumentCleanupJob.generation_id == generation_id,
+                DocumentCleanupJob.document_id == document_id,
+                DocumentCleanupJob.organization_id == organization_id,
+            )
+            .first()
         )
-    )
-    db.flush()
+        if existing is None:
+            raise
+        return existing.id
     return job_id
 
 

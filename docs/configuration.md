@@ -68,6 +68,10 @@ Unknown environment variables are ignored (`extra="ignore"`).
 | `QDRANT_URL` | `http://localhost:6333` | Qdrant server URL. |
 | `QDRANT_API_KEY` | unset | Optional API key for hosted Qdrant. |
 | `QDRANT_COLLECTION` | `nexora_document_chunks` | Collection containing document-chunk vectors. |
+| `QDRANT_REQUEST_TIMEOUT_SECONDS` | `30` | Client-side timeout for each synchronous Qdrant request. |
+| `QDRANT_WRITE_GRACE_SECONDS` | `300` | Additional grace after a request timeout/uncertain outcome before cleanup may purge its generation. |
+
+Generation writes create durable SQL intents before calling Qdrant. A cleanup job waits until the intent completes or its bounded expiry passes. Keep the grace period conservative for the latency and failure behavior of the deployed Qdrant service.
 
 ## Retrieval
 

@@ -333,6 +333,8 @@ def test_uncertain_write_waits_for_grace_before_cleanup(db):
         DocumentGenerationWriteIntent, write_intent_id
     )
     intent.expires_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    job = db.get(DocumentCleanupJob, cleanup_job_id)
+    job.next_attempt_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
     db.commit()
 
     assert process_document_cleanup_job(

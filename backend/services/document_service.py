@@ -543,9 +543,9 @@ def delete_document_service(
     )
     _require_admin_or_owner(membership)
 
-    # Keep the row locked until Qdrant has been purged and the SQL delete is
-    # committed. A processing worker therefore cannot claim the document in
-    # the middle of a cross-store deletion.
+    # Lock the row while capturing generation scope and committing the
+    # tombstone with SQL deletion. The tombstone then blocks all later writes;
+    # physical Qdrant/file cleanup runs from the durable job.
     document = get_document_by_id_for_update(
         db=db,
         document_id=document_id,

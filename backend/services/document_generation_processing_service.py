@@ -2,8 +2,8 @@
 
 The legacy processor remains available for compatibility, but this service never
 mutates legacy chunks or active vectors while a new document generation is built.
-Failed candidate artifacts are intentionally retained for a future fenced
-reconciler; cleanup is unsafe while external vector writes may still be in flight.
+Every Qdrant upsert is preceded by a durable write intent; inactive candidate
+cleanup is delegated to the tombstone-aware lifecycle reconciler.
 """
 
 import logging

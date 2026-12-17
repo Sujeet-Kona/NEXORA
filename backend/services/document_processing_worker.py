@@ -12,6 +12,11 @@ from backend.services.providers import (
     get_qdrant_repository,
 )
 from backend.services.document_generation_processing_service import process_document_generation
+from backend.repositories.document_lifecycle_repository import (
+    reconcile_document_cleanup_jobs,
+)
+from backend.core.config import settings
+from backend.services.storage import LocalStorage
 
 
 logger = logging.getLogger(LOGGER_NAME)
@@ -35,11 +40,17 @@ def process_document_background(
                 extra={"document_id": document_id},
             )
 
+        qdrant_repository = get_qdrant_repository()
         process_document_generation(
             db=db,
             document_id=document_id,
             embedding_service=get_embedding_service(),
-            qdrant_repository=get_qdrant_repository(),
+            qdrant_repository=qdrant_repository,
+        )
+        reconcile_document_cleanup_jobs(
+            db,
+            qdrant_repository,
+            LocalStorage(settings.storage_path),
         )
     except Exception:
         logger.exception(

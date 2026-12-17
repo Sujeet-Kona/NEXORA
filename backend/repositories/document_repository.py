@@ -6,7 +6,11 @@ from backend.core.exceptions import (
     DocumentUploadFailedError,
     InvalidDocumentStatusTransitionError,
 )
-from backend.db.models import Document, DocumentStatus
+from backend.db.models import (
+    Document,
+    DocumentProcessingGeneration,
+    DocumentStatus,
+)
 
 
 def create_document(
@@ -217,12 +221,44 @@ def replace_document_file(
             "Document cannot be replaced while it is processing"
         )
 
+    # A non-PROCESSING document cannot have a valid staging owner. Retire
+    # any leftover staging generations before replacing the file/version.
+    # Their durable cleanup jobs wait for any already-issued Qdrant writes.
+    from backend.repositories.document_lifecycle_repository import (
+        enqueue_generation_cleanup_job,
+    )
+
+    stale_staging_generations = (
+        db.query(DocumentProcessingGeneration)
+        .filter(
+            DocumentProcessingGeneration.document_id == locked_document.id,
+            DocumentProcessingGeneration.organization_id
+            == locked_document.organization_id,
+            DocumentProcessingGeneration.status == "staging",
+            DocumentProcessingGeneration.id.is_distinct_from(
+                locked_document.active_generation_id
+            ),
+        )
+        .with_for_update()
+        .all()
+    )
+    for generation in stale_staging_generations:
+        generation.status = "abandoned"
+        enqueue_generation_cleanup_job(
+            db,
+            generation.id,
+            locked_document.id,
+            locked_document.organization_id,
+        )
+
     locked_document.name = name
     locked_document.storage_key = storage_key
     locked_document.file_size = file_size
     locked_document.content_type = content_type
     locked_document.version = locked_document.version + 1
     locked_document.status = DocumentStatus.PENDING
+    locked_document.processing_attempt_id = None
+    locked_document.processing_lease_expires_at = None
     locked_document.failure_reason = None
 
     db.commit()

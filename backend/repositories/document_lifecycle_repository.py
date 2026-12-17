@@ -356,6 +356,9 @@ def process_document_cleanup_job(
     if job.status == "completed":
         db.rollback()
         return True
+    if job.status == "pending" and job.next_attempt_at > now:
+        db.rollback()
+        return False
     if (
         job.status == "processing"
         and job.lease_expires_at is not None

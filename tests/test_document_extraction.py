@@ -1,4 +1,5 @@
 from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import fitz
 from docx import Document as DocxDocument
@@ -416,3 +417,36 @@ def test_docx_core_properties_collected():
 
     assert extracted.metadata.get("title") == "Test Policy Title"
     assert extracted.metadata.get("author") == "Nexora HR"
+
+
+def test_docx_rejects_high_compression_ratio_before_parser_runs():
+    archive_buffer = BytesIO()
+    with ZipFile(archive_buffer, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("word/document.xml", b"A" * 2_000_000)
+
+    with pytest.raises(DocumentExtractionError, match="compression ratio"):
+        extract_docx_document(archive_buffer.getvalue())
+
+
+def test_pdf_page_limit_is_checked_before_page_iteration(monkeypatch):
+    class OversizedPdf:
+        metadata = {}
+        is_encrypted = False
+        page_count = 501
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def __iter__(self):
+            raise AssertionError("PDF pages must not be iterated")
+
+    monkeypatch.setattr(
+        "backend.services.document_extraction.pymupdf.open",
+        lambda **_kwargs: OversizedPdf(),
+    )
+
+    with pytest.raises(DocumentExtractionError, match="page limit"):
+        extract_pdf_document(b"%PDF-test")

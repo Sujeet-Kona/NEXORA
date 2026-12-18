@@ -122,6 +122,7 @@ jobs:
             sleep 2
           done
 
+          curl --fail --silent http://127.0.0.1:18000/readyz | grep -q '"status":"ready"'
           curl --fail --silent http://127.0.0.1:18000/ | grep -q "NEXORA"
           curl --fail --silent http://127.0.0.1:18000/static/styles.css | grep -q "prefers-reduced-motion"
           curl --fail --silent http://127.0.0.1:18000/static/app.js | grep -q "retryRefresh=false"

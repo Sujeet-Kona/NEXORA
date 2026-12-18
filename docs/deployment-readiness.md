@@ -1,16 +1,18 @@
 # Deployment Readiness
 
-**Assessment date:** 2026-11-07  
+**Assessment date:** 2026-12-18  
 **Scope:** current NEXORA codebase after final hardening, gap closure, evaluation
 updates, and documentation cleanup.
 
 ## 1. Executive status
 
-### Application baseline: READY FOR RESUME / PORTFOLIO USE
+### Repository engineering baseline: VERIFIED
 
 The application has a verified engineering baseline with automated tests,
 PostgreSQL migrations, tenant-scoped authorization, retrieval evaluation,
-security controls, document lifecycle recovery, and CI checks.
+security controls, document lifecycle recovery, and CI checks. The deployment
+repository now includes a production Compose stack with Qdrant readiness gating,
+loopback-only API publishing by default, and CI validation of Compose syntax.
 
 ### Public production deployment: NOT CLAIMED
 
@@ -29,11 +31,12 @@ availability, throughput, or scale that has not been measured.
 
 The final hardening/gap-closure baseline reached:
 
-- **GitHub Actions baseline:** 588 tests passed, 2 skipped, 0 failures
+- **Latest recorded GitHub Actions baseline:** 706 tests passed, 0 failures on
+  PR #28 head `c862b864da5a1cfe4e705ee5d9b88d326a546803` (2026-12-18).
 - dependency security audit included in CI via `pip-audit`
 - backend byte-compilation checked in CI
 - Alembic migrations executed in CI against PostgreSQL 17
-- latest recorded CI evidence: [GitHub Actions run 42267665394](https://github.com/Sujeet-Kona/NEXORA/actions/runs/42267665394)
+- latest recorded CI evidence: [GitHub Actions run 50217521579](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50217521579). Subsequent deployment-only repository changes are awaiting a fresh CI run.
 
 Additional local integration verification on **2026-11-07** used PostgreSQL 17
 and Qdrant 1.19.1 with the integration services running:
@@ -162,16 +165,17 @@ not substituted for the current retrieval benchmark.
 
 Before using NEXORA for real external traffic, the deployment should provide:
 
-1. `ENVIRONMENT=production` with a fresh strong `JWT_SECRET_KEY`.
+1. `ENVIRONMENT=production` with a fresh strong `JWT_SECRET_KEY` supplied via an explicit production env file (never reuse the development `.env`).
 2. Secure PostgreSQL credentials and backups with a tested restore procedure.
 3. Persistent Qdrant storage and persistent document storage.
-4. TLS termination and explicit CORS configuration.
+4. TLS termination at a host reverse proxy; production Compose binds the API to `127.0.0.1` by default. Configure explicit CORS origins.
 5. Shared rate limiting if multiple API replicas are deployed.
 6. Durable background-job infrastructure if ingestion volume requires it.
 7. Centralized logs/metrics/tracing and alerting.
 8. Load testing at expected concurrency and documented capacity limits.
 9. Production-grade model serving or a managed LLM provider.
 10. Secret management outside the repository.
+11. Verify the production image build and isolated Compose stack on the target host; CI Compose syntax validation is not a substitute for a live Docker smoke test.
 
 These are deployment requirements, not reasons to add unnecessary infrastructure
 to the student project itself.

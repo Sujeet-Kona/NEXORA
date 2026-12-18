@@ -397,10 +397,11 @@ def process_document_cleanup_job(
 
     try:
         if job.job_type == "generation":
-            # Serialize cleanup with generation promotion. Promotion locks
-            # this same document row before changing active_generation_id.
-            # Keep the lock through the external delete/count operation, and
-            # check the pointer even if its generation row is unexpectedly absent.
+            # Write-intent creation and cleanup use the same document-row lock.
+            # While holding it, recheck in-flight writes and durably move the
+            # generation out of "staging" before the external delete. A worker
+            # waiting to register a write intent will then observe "cleaning"
+            # and be rejected by begin_generation_write_intent.
             document = (
                 db.query(Document)
                 .filter(
@@ -415,6 +416,50 @@ def process_document_cleanup_job(
                 and document.active_generation_id == job.generation_id
             ):
                 raise RuntimeError("Refusing to clean the active generation")
+
+            generation = (
+                db.query(DocumentProcessingGeneration)
+                .filter(
+                    DocumentProcessingGeneration.id == job.generation_id,
+                    DocumentProcessingGeneration.document_id == job.document_id,
+                    DocumentProcessingGeneration.organization_id == job.organization_id,
+                )
+                .with_for_update()
+                .first()
+            )
+            # The document may already be deleted; its durable document cleanup
+            # job owns that case. A generation job can still safely clean the
+            # scoped vector namespace when the SQL generation row is absent.
+            if generation is not None:
+                if generation.status not in CLEANUP_GENERATION_STATES and generation.status != "cleaning":
+                    raise RuntimeError(
+                        f"Refusing to clean generation in state {generation.status}"
+                    )
+
+            # This second check must happen after taking the same document lock
+            # used by begin_generation_write_intent. The earlier optimistic
+            # check alone leaves a race where a worker registers a write after
+            # the check but before cleanup starts.
+            active_deadline = _active_write_deadline(db, [job.generation_id])
+            if active_deadline is not None:
+                current = (
+                    db.query(DocumentCleanupJob)
+                    .filter(
+                        DocumentCleanupJob.id == job_id,
+                        DocumentCleanupJob.lease_token == lease_token,
+                    )
+                    .with_for_update()
+                    .first()
+                )
+                if current is not None:
+                    _release_for_retry(db, current, active_deadline)
+                else:
+                    db.rollback()
+                return False
+
+            if generation is not None:
+                generation.status = "cleaning"
+                db.flush()
 
             qdrant_repository.delete_generation_chunks(
                 generation_id=job.generation_id,

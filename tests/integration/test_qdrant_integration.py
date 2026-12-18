@@ -1,11 +1,10 @@
-﻿import pytest
+﻿from uuid import uuid4
+
+import pytest
 
 from backend.core.config import settings
 from backend.repositories.qdrant_repository import (
     QdrantRepository,
-)
-from backend.services.embedding_service import (
-    EmbeddingService,
 )
 
 
@@ -30,13 +29,7 @@ def real_qdrant():
 def test_real_qdrant_upsert_search_and_delete(
     real_qdrant,
 ):
-    embedding_service = EmbeddingService()
-
-    text = "Employees receive 20 days of annual leave."
-
-    vector = embedding_service.embed_documents(
-        [text]
-    )[0]
+    vector = [1.0] + [0.0] * (settings.embedding_dimension - 1)
 
     chunk_id = 910001
     organization_id = 910
@@ -50,7 +43,7 @@ def test_real_qdrant_upsert_search_and_delete(
                 organization_id,
                 document_id,
                 0,
-                    1,
+                1,
             )
         ]
     )
@@ -133,6 +126,68 @@ def test_real_qdrant_upsert_search_and_delete(
         point.id != chunk_id
         for point in deleted_result.points
     )
+
+
+def test_real_qdrant_generation_upsert_search_and_scoped_delete(
+    real_qdrant,
+):
+    organization_id = 911
+    document_id = 9110
+    other_document_id = 9111
+    generation_id = str(uuid4())
+    other_generation_id = str(uuid4())
+    vector = [1.0] + [0.0] * (settings.embedding_dimension - 1)
+
+    real_qdrant.upsert_generation_chunks(
+        [
+            (generation_id, vector, organization_id, document_id, 0, 1),
+            (other_generation_id, vector, organization_id, other_document_id, 0, 1),
+        ]
+    )
+
+    try:
+        assert real_qdrant.count_generation_chunks(
+            generation_id, document_id, organization_id
+        ) == 1
+        assert real_qdrant.count_generation_chunks(
+            other_generation_id, other_document_id, organization_id
+        ) == 1
+
+        active_scope = real_qdrant.search_generation(
+            query_vector=vector,
+            organization_id=organization_id,
+            generation_ids=[generation_id],
+            limit=5,
+        )
+        assert [point.payload["generation_id"] for point in active_scope.points] == [
+            generation_id
+        ]
+
+        wrong_tenant = real_qdrant.search_generation(
+            query_vector=vector,
+            organization_id=organization_id + 1,
+            generation_ids=[generation_id],
+            limit=5,
+        )
+        assert wrong_tenant.points == []
+
+        real_qdrant.delete_generation_chunks(
+            generation_id, document_id, organization_id
+        )
+
+        assert real_qdrant.count_generation_chunks(
+            generation_id, document_id, organization_id
+        ) == 0
+        assert real_qdrant.count_generation_chunks(
+            other_generation_id, other_document_id, organization_id
+        ) == 1
+    finally:
+        real_qdrant.delete_generation_chunks(
+            generation_id, document_id, organization_id
+        )
+        real_qdrant.delete_generation_chunks(
+            other_generation_id, other_document_id, organization_id
+        )
 
 
 def test_real_qdrant_collection_has_expected_dimension(

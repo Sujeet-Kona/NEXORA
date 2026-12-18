@@ -45,8 +45,9 @@ status** of each part as of 2026-12-18.
 - **postgres** — `postgres:17`, healthcheck `pg_isready`, named volume
   `postgres_storage`. Not published to the host.
 - **qdrant** — `qdrant/qdrant:v1.19.1`, named volume `qdrant_storage`,
-  `/readyz` healthcheck. Not published to the host. The API waits for Qdrant
-  readiness before startup recovery touches the vector store.
+  `/readyz` healthcheck using Bash TCP probing (the Qdrant image does not ship
+  curl/wget). Not published to the host. The API waits for Qdrant readiness
+  before startup recovery touches the vector store.
 - **api** — `build: .`, image `nexora-api:latest`, `depends_on` postgres
   (`service_healthy`) and qdrant (`service_healthy`), `restart: unless-stopped`,
   `extra_hosts: host.docker.internal:host-gateway`, ports

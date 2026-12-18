@@ -145,7 +145,7 @@ jobs:
       - name: Byte-compile backend
         run: python -m compileall -q backend
 
-      - name: Ruff lint and format checks
+      - name: Ruff lint
         run: |
           ruff check backend tests
 

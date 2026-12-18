@@ -551,7 +551,7 @@ def test_admin_recovery_abandons_only_inactive_staging_generations(
         organization_id,
     )
 
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
     from backend.db.models import (
         Document,
         DocumentProcessingGeneration,

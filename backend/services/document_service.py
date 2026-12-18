@@ -43,6 +43,7 @@ from backend.repositories.organization_repository import (
 from backend.repositories.qdrant_repository import QdrantRepository
 from backend.repositories.document_lifecycle_repository import (
     enqueue_document_cleanup_job,
+    enqueue_generation_cleanup_job,
     enqueue_legacy_cleanup_job,
     enqueue_storage_cleanup_job,
     process_document_cleanup_job,
@@ -560,7 +561,7 @@ def update_document_status_service(
         # before update_document_status commits the status/token change.
         old_attempt_id = document.processing_attempt_id
         if old_attempt_id is not None:
-            (
+            stale_generations = (
                 db.query(DocumentProcessingGeneration)
                 .filter(
                     DocumentProcessingGeneration.document_id == document.id,
@@ -572,11 +573,17 @@ def update_document_status_service(
                         document.active_generation_id
                     ),
                 )
-                .update(
-                    {DocumentProcessingGeneration.status: "abandoned"},
-                    synchronize_session=False,
-                )
+                .with_for_update()
+                .all()
             )
+            for generation in stale_generations:
+                generation.status = "abandoned"
+                enqueue_generation_cleanup_job(
+                    db,
+                    generation.id,
+                    document.id,
+                    document.organization_id,
+                )
         document.processing_attempt_id = None
         document.processing_lease_expires_at = None
 

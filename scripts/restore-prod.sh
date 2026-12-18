@@ -65,7 +65,10 @@ collection=os.environ["QDRANT_COLLECTION"]
 if manifest.get("qdrant_collection") != collection: raise RuntimeError("Restore QDRANT_COLLECTION does not match the backup manifest")
 headers={"api-key":os.environ["QDRANT_API_KEY"]} if os.environ.get("QDRANT_API_KEY") else {}
 snapshot=Path("/restore/qdrant.snapshot")
-checksum=hashlib.sha256(snapshot.read_bytes()).hexdigest()
+digest=hashlib.sha256()
+with snapshot.open("rb") as stream:
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""): digest.update(chunk)
+checksum=digest.hexdigest()
 url=f"{base}/collections/{quote(collection,safe='')}/snapshots/upload?priority=snapshot"
 with httpx.Client(timeout=httpx.Timeout(600.0,connect=10.0),headers=headers) as client:
     with snapshot.open("rb") as stream: response=client.post(url,files={"snapshot":(snapshot.name,stream,"application/octet-stream")})

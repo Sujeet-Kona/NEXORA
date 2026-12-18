@@ -14,7 +14,8 @@ Pagination: the user, member, and document **list** endpoints accept `limit`
 
 | Method | Path | Auth | Response |
 |--------|------|------|----------|
-| GET | `/health` | none | `200 {"status":"ok"}` (does not touch the DB) |
+| GET | `/health` | none | `200 {"status":"ok"}` (liveness only; does not touch dependencies) |
+| GET | `/readyz` | none | `200` when PostgreSQL and Qdrant respond; otherwise `503` with dependency status (readiness) |
 
 ## Auth
 

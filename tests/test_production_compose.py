@@ -9,3 +9,36 @@ def test_production_compose_is_project_scoped_and_keeps_databases_private():
     assert "container_name:" not in compose
     assert '"${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"' in compose
     assert compose.count("    ports:") == 1
+
+
+def test_production_proxy_and_recovery_scripts_are_present_and_parse():
+    root = Path(__file__).resolve().parents[1]
+    caddy = (root / "deploy" / "Caddyfile").read_text(encoding="utf-8")
+    assert "reverse_proxy 127.0.0.1:8000" in caddy
+    assert "Strict-Transport-Security" in caddy
+
+    import subprocess
+
+    for script_name in ("backup-prod.sh", "restore-prod.sh"):
+        script = root / "scripts" / script_name
+        result = subprocess.run(
+            ["bash", "-n", str(script)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+
+
+def test_backup_and_restore_scripts_require_encryption_and_loopback_restore():
+    root = Path(__file__).resolve().parents[1]
+    backup = (root / "scripts" / "backup-prod.sh").read_text(encoding="utf-8")
+    restore = (root / "scripts" / "restore-prod.sh").read_text(encoding="utf-8")
+    assert "NEXORA_BACKUP_RECIPIENT" in backup
+    assert "age --recipient" in backup
+    assert "pg_dump" in backup
+    assert "/collections/" in backup and "/snapshots" in backup
+    assert "NEXORA_BACKUP_IDENTITY" in restore
+    assert "sha256sum --check" in restore
+    assert "API_BIND_ADDRESS=127.0.0.1" in restore
+    assert "snapshots/upload" in restore

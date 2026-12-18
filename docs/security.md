@@ -10,6 +10,7 @@ in NEXORA today, with where each lives in the code.
 | Password storage | Argon2 (`pwdlib` recommended) | Implemented |
 | Login timing | Constant-time (always one Argon2 verify, dummy hash for unknown users) | Implemented |
 | Brute force | Per-email in-process throttle → 429 + `Retry-After` | Implemented |
+| Expensive endpoints | Bounded per-user/org upload and RAG throttles; OpenRouter daily guard | Implemented, process-local |
 | Access tokens | JWT HS256, `exp` required, 30-min default | Implemented |
 | Refresh tokens | Random 32-byte, stored as SHA-256, rotated + revocable, 30-day default | Implemented |
 | JWT secret strength | Prod startup rejects <32 chars or known-weak secrets | Implemented |

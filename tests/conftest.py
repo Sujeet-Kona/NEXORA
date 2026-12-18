@@ -1,4 +1,7 @@
 ﻿import os
+
+# Disable the production polling worker in unit tests; dispatcher behavior is tested directly.
+os.environ["ENVIRONMENT"] = "testing"
 from uuid import uuid4
 
 import pytest

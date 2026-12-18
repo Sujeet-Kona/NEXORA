@@ -52,7 +52,7 @@ flowchart LR
 | BGE-M3 | Query and document-chunk embeddings |
 | BM25 | Lexical retrieval |
 | Cross-encoder | Candidate relevance scoring and threshold filtering |
-| Ollama | Local answer generation after evidence checks |
+| Configured LLM provider | Ollama local inference or an OpenAI-compatible external provider after evidence checks |
 
 The core retrieval orchestration, rank fusion, authorization, lifecycle handling, and evaluation are implemented in the repository's Python services. The project uses langchain-text-splitters for text splitting; LangChain/LangGraph are not the core orchestration layer.
 

@@ -68,6 +68,10 @@ def rotate_refresh_token(
             RefreshToken.expires_at > revoked_at,
         )
         .values(revoked_at=revoked_at)
+        # The database predicate is authoritative. Avoid SQLAlchemy's Python-side
+        # evaluator comparing PostgreSQL's naive timestamp value with this
+        # timezone-aware parameter; that comparison is invalid and unnecessary.
+        .execution_options(synchronize_session=False)
     )
 
     if result.rowcount != 1:

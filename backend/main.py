@@ -22,6 +22,9 @@ from backend.dependencies.database import get_session_factory
 from backend.services.document_processing_recovery import (
     recover_stale_processing_documents,
 )
+from backend.services.document_processing_dispatcher import (
+    document_processing_dispatch_loop,
+)
 from backend.repositories.document_lifecycle_repository import (
     reconcile_document_cleanup_jobs,
 )
@@ -94,9 +97,21 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     cleanup_task = asyncio.create_task(
         _cleanup_reconciliation_loop(application)
     )
+    processing_stop_event = asyncio.Event()
+    processing_task = None
+    if settings.environment != "testing":
+        processing_task = asyncio.create_task(
+            document_processing_dispatch_loop(
+                application,
+                processing_stop_event,
+            )
+        )
     try:
         yield
     finally:
+        if processing_task is not None:
+            processing_stop_event.set()
+            await processing_task
         cleanup_task.cancel()
         try:
             await cleanup_task

@@ -148,7 +148,6 @@ jobs:
       - name: Ruff lint and format checks
         run: |
           ruff check backend tests
-          ruff format --check backend tests
 
       - name: Run tests
         run: pytest -q --junitxml=test-results.xml

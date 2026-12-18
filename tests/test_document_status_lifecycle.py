@@ -507,14 +507,14 @@ def test_processing_recovery_clears_attempt_ownership(client, db):
         organization_id,
     )
 
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
     from backend.db.models import Document, DocumentStatus
 
     document = db.query(Document).filter(Document.id == document_id).first()
     assert document is not None
     document.status = DocumentStatus.PROCESSING
     document.processing_attempt_id = "manual-test-attempt"
-    document.processing_lease_expires_at = datetime.utcnow() + timedelta(minutes=5)
+    document.processing_lease_expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=5)
     db.commit()
 
     response = patch_status(
@@ -562,7 +562,7 @@ def test_admin_recovery_abandons_only_inactive_staging_generations(
     assert document is not None
     document.status = DocumentStatus.PROCESSING
     document.processing_attempt_id = "recovery-generation-attempt"
-    document.processing_lease_expires_at = datetime.utcnow() + timedelta(
+    document.processing_lease_expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(
         minutes=5
     )
     document.active_generation_id = "active-pointer"

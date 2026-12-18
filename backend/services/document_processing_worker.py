@@ -1,4 +1,5 @@
 import logging
+from threading import BoundedSemaphore
 from collections.abc import Callable
 
 from sqlalchemy.orm import Session
@@ -21,14 +22,23 @@ from backend.services.storage import LocalStorage
 
 logger = logging.getLogger(LOGGER_NAME)
 
+_PROCESSING_SEMAPHORE = BoundedSemaphore(1)
+
 
 def process_document_background(
     document_id: int,
     session_factory: Callable[[], Session],
 ) -> None:
-    db = session_factory()
+    if not _PROCESSING_SEMAPHORE.acquire(blocking=False):
+        logger.info(
+            "Document processing deferred because the local worker is at capacity",
+            extra={"document_id": document_id},
+        )
+        return
 
+    db = None
     try:
+        db = session_factory()
         recovered = recover_stale_document_processing(
             db=db,
             document_id=document_id,
@@ -58,4 +68,6 @@ def process_document_background(
             extra={"document_id": document_id},
         )
     finally:
-        db.close()
+        if db is not None:
+            db.close()
+        _PROCESSING_SEMAPHORE.release()

@@ -10,6 +10,8 @@ def test_production_compose_is_project_scoped_and_keeps_databases_private():
     assert '"${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"' in compose
     assert compose.count("    ports:") == 1
     assert "DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nexora}@postgres:5432/" in compose
+    entrypoint = (Path(__file__).resolve().parents[1] / "docker-entrypoint.sh").read_text(encoding="utf-8")
+    assert "settings.resolved_database_url" in entrypoint
     assert "POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD" in compose
     assert "${POSTGRES_PASSWORD}@" not in compose
 

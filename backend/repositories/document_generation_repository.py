@@ -478,7 +478,10 @@ def cleanup_failed_generation_artifacts(
             DocumentProcessingGeneration.document_id == document_id,
             DocumentProcessingGeneration.organization_id == organization_id,
             DocumentProcessingGeneration.attempt_id == attempt_id,
-            DocumentProcessingGeneration.status == "failed",
+            # A retry after the cleanup job has already moved the generation
+            # to "cleaning" must remain idempotent. The durable job lookup
+            # below returns the existing pending/processing/completed job.
+            DocumentProcessingGeneration.status.in_(("failed", "cleaning")),
         )
         .with_for_update()
         .first()

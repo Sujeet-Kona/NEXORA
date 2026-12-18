@@ -1,7 +1,5 @@
 from unittest.mock import Mock
 
-import pytest
-
 from backend.core.config import settings
 from backend.db.models import (
     AuditAction,

@@ -90,3 +90,53 @@ def test_frontend_bounds_refresh_retry_and_flushes_sse_buffer(client):
     assert 'retryRefresh=true' in script
     assert 'retryRefresh:false' in script
     assert "buffer+'\\n\\n'" in script
+
+
+
+def test_readiness_checks_postgres_and_qdrant(client, monkeypatch):
+    class HealthyQdrantClient:
+        def get_collections(self):
+            return object()
+
+    class HealthyQdrantRepository:
+        client = HealthyQdrantClient()
+
+    monkeypatch.setattr(
+        "backend.main.get_qdrant_repository",
+        lambda: HealthyQdrantRepository(),
+    )
+
+    response = client.get("/readyz")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "checks": {"postgres": "ok", "qdrant": "ok"},
+    }
+
+
+def test_readiness_fails_when_qdrant_is_unavailable_but_liveness_stays_up(
+    client,
+    monkeypatch,
+):
+    class UnavailableQdrantClient:
+        def get_collections(self):
+            raise RuntimeError("internal qdrant details")
+
+    class UnavailableQdrantRepository:
+        client = UnavailableQdrantClient()
+
+    monkeypatch.setattr(
+        "backend.main.get_qdrant_repository",
+        lambda: UnavailableQdrantRepository(),
+    )
+
+    readiness = client.get("/readyz")
+
+    assert readiness.status_code == 503
+    assert readiness.json() == {
+        "status": "not_ready",
+        "checks": {"postgres": "ok", "qdrant": "unavailable"},
+    }
+    assert "internal qdrant details" not in readiness.text
+    assert client.get("/health").status_code == 200

@@ -49,6 +49,7 @@ def test_backup_and_restore_scripts_require_encryption_and_loopback_restore():
     assert "collection_response.status_code == 404" in backup
     assert '"collection_present":False' in backup
     assert '"qdrant_collection_present":qdrant["collection_present"]' in backup
+    assert 'finally:\n            try:\n                deleted=client.delete' in backup
     assert "Manifest SHA-256 mismatch" in restore
     assert "stream.read(1024 * 1024)" in restore
     assert "snapshot.read_bytes()" not in restore

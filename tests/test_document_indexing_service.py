@@ -143,12 +143,6 @@ def test_index_document_rejects_wrong_organization(
         "Index Owner",
     )
 
-    outsider = create_user(
-        db,
-        "index-outsider@example.com",
-        "Index Outsider",
-    )
-
     organization = create_organization_service(
         db=db,
         name="Index Tenant Company",

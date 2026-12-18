@@ -4,11 +4,9 @@ from backend.core.exceptions import (
     OrganizationAccessDeniedError,
     OrganizationMembershipAlreadyExistsError,
     OrganizationMembershipRequiredError,
-    UserNotFoundError,
 )
 from backend.db.models import OrganizationRole, User
 from backend.repositories.organization_repository import (
-    get_membership,
 )
 from backend.services.organization_membership_service import (
     add_organization_member_service,

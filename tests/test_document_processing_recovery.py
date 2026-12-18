@@ -370,3 +370,95 @@ def test_missing_lease_with_attempt_token_is_not_recovered_by_timestamp(db):
     unchanged = db.get(Document, document.id)
     assert unchanged.status == DocumentStatus.PROCESSING
     assert unchanged.processing_attempt_id == "malformed-attempt-without-lease"
+
+
+
+def test_dispatcher_requeues_and_dispatches_expired_document(
+    db,
+    session_factory,
+    monkeypatch,
+):
+    from backend.services import document_processing_dispatcher
+
+    document = create_processing_document(
+        db,
+        "recovery-dispatch@example.com",
+    )
+    db.execute(
+        update(Document)
+        .where(Document.id == document.id)
+        .values(
+            storage_key="org/1/documents/policy.pdf",
+            processing_lease_expires_at=(
+                datetime.now(timezone.utc).replace(tzinfo=None)
+                - timedelta(minutes=5)
+            ),
+        )
+    )
+    db.commit()
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_session_factory,
+        lambda: session_factory,
+    )
+    dispatched = []
+    monkeypatch.setattr(
+        document_processing_dispatcher,
+        "process_document_background",
+        lambda document_id, _factory: dispatched.append(document_id),
+    )
+
+    dispatched_id = document_processing_dispatcher.dispatch_next_pending_document(
+        app
+    )
+
+    assert dispatched_id == document.id
+    assert dispatched == [document.id]
+    db.expire_all()
+    recovered = db.get(Document, document.id)
+    assert recovered.status == DocumentStatus.PENDING
+    assert recovered.processing_attempt_id is None
+    assert recovered.processing_lease_expires_at is None
+
+
+def test_dispatcher_skips_metadata_only_pending_documents(
+    db,
+    session_factory,
+    monkeypatch,
+):
+    from backend.services import document_processing_dispatcher
+
+    user = User(
+        email="recovery-metadata-only@example.com",
+        full_name="Recovery Metadata Only",
+        password_hash="test-hash",
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    organization = create_organization_service(
+        db=db,
+        name="Metadata Only Company",
+        user_id=user.id,
+    )
+    document = create_document(
+        db=db,
+        organization_id=organization.id,
+        uploaded_by=user.id,
+        name="metadata-only.pdf",
+    )
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_session_factory,
+        lambda: session_factory,
+    )
+    dispatched = []
+    monkeypatch.setattr(
+        document_processing_dispatcher,
+        "process_document_background",
+        lambda document_id, _factory: dispatched.append(document_id),
+    )
+
+    assert document_processing_dispatcher.dispatch_next_pending_document(app) is None
+    assert dispatched == []

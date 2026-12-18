@@ -93,6 +93,9 @@ def test_frontend_bounds_refresh_retry_and_flushes_sse_buffer(client):
     assert 'retryRefresh:false' in script
     assert "buffer+'\\n\\n'" in script
     assert 'if(state.org&&state.org.id===organizationId)scheduleDocumentPoll()' in script
+    assert 'XMLHttpRequest' in script
+    assert 'uploadWithProgress' in script
+    assert 'upload-progress' in client.get('/static/styles.css').text
 
 
 

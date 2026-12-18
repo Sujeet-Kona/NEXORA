@@ -148,6 +148,5 @@ See [multi-tenancy.md](multi-tenancy.md).
   replica independently (an attacker spreading attempts across replicas gets a
   higher combined budget). A shared store (e.g. Redis) would be needed for a
   global limit — deliberately out of scope for the modular monolith.
-- No rate limiting beyond login throttling (e.g. per-IP API rate limits) is
-  implemented.
+- Upload and RAG request throttles plus the OpenRouter daily guard are also implemented, but they are bounded and process-local. They are suitable only for the documented single-worker demo; multiple workers/replicas require a shared rate-limit store. These are not global per-IP limits.
 - CI runs `pip-audit -r requirements.txt` against the pinned production requirements. This does not cover every transitive runtime/image or deployment risk, and it is not a complete security assessment.

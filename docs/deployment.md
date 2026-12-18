@@ -3,6 +3,15 @@
 This document covers how NEXORA is packaged and deployed, and the **verification
 status** of each part as of 2026-12-18.
 
+
+## Current integration verification (2026-12-18)
+
+The latest recorded PR #30 CI run at integration head `fd990ca02f9fe89efde8c479bec29bece0dfdc36` passed 721 tests and the production ARM64 image/Compose smoke, PostgreSQL/Qdrant readiness, migrations, frontend static assets, model-cache volume permission, Ruff lint, byte-compilation and `pip-audit`. See [workflow run #594](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50356896607). This is CI evidence only; it does **not** prove a live OCI deployment, browser E2E, target-VM model performance, off-host backup or a completed restore drill.
+
+The production Compose file uses project-scoped container names (no fixed `container_name`) so a separate `-p` project can be used for restore testing. Only the API port is published and it defaults to loopback.
+
+See [backup and restore](backup-restore.md) for the encrypted single-host backup and isolated restore scripts. A successful script invocation is not a completed disaster-recovery sign-off until the application-level checks are recorded.
+
 ## Packaging artifacts
 
 | File | Purpose |
@@ -143,7 +152,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 To skip migrations on start: pass `RUN_MIGRATIONS=false` to the `api` service.
 
-## Historical verification status (2026-09-28)
+## Historical local verification status (2026-09-28 — superseded for CI image/Compose smoke only)
 
 | Check | Command | Result |
 |-------|---------|--------|

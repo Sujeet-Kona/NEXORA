@@ -42,3 +42,7 @@ def test_backup_and_restore_scripts_require_encryption_and_loopback_restore():
     assert "sha256sum --check" in restore
     assert "API_BIND_ADDRESS=127.0.0.1" in restore
     assert "snapshots/upload" in restore
+    assert "hashlib.file_digest" in backup
+    assert "Manifest SHA-256 mismatch" in restore
+    assert "stream.read(1024 * 1024)" in restore
+    assert "snapshot.read_bytes()" not in restore

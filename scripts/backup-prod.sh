@@ -37,24 +37,31 @@ import httpx
 base=os.environ["QDRANT_URL"].rstrip("/")
 collection=os.environ["QDRANT_COLLECTION"]
 headers={"api-key":os.environ["QDRANT_API_KEY"]} if os.environ.get("QDRANT_API_KEY") else {}
+target=Path("/backup/qdrant.snapshot")
 with httpx.Client(timeout=httpx.Timeout(600.0,connect=10.0),headers=headers) as client:
-    created=client.post(f"{base}/collections/{quote(collection,safe='')}/snapshots")
-    created.raise_for_status()
-    snapshot=created.json().get("result",{}).get("name")
-    if not snapshot: raise RuntimeError("Qdrant did not return a snapshot name")
-    url=f"{base}/collections/{quote(collection,safe='')}/snapshots/{quote(snapshot,safe='')}"
-    with client.stream("GET",url) as response:
-        response.raise_for_status()
-        target=Path("/backup/qdrant.snapshot")
-        with target.open("wb") as output:
-            for chunk in response.iter_bytes(): output.write(chunk)
-    if target.stat().st_size==0: raise RuntimeError("Downloaded Qdrant snapshot is empty")
-    try:
-        deleted=client.delete(f"{base}/collections/{quote(collection,safe='')}/snapshots/{quote(snapshot,safe='')}")
-        deleted.raise_for_status()
-    except httpx.HTTPError as exc:
-        print(f"Warning: could not remove temporary Qdrant snapshot: {type(exc).__name__}",file=sys.stderr)
-    Path("/backup/qdrant.json").write_text(json.dumps({"collection":collection,"snapshot_name":snapshot,"size":target.stat().st_size},indent=2),encoding="utf-8")
+    collection_response=client.get(f"{base}/collections/{quote(collection,safe='')}")
+    if collection_response.status_code == 404:
+        target.touch()
+        metadata={"collection":collection,"collection_present":False,"snapshot_name":None,"size":0}
+    else:
+        collection_response.raise_for_status()
+        created=client.post(f"{base}/collections/{quote(collection,safe='')}/snapshots")
+        created.raise_for_status()
+        snapshot=created.json().get("result",{}).get("name")
+        if not snapshot: raise RuntimeError("Qdrant did not return a snapshot name")
+        url=f"{base}/collections/{quote(collection,safe='')}/snapshots/{quote(snapshot,safe='')}"
+        with client.stream("GET",url) as response:
+            response.raise_for_status()
+            with target.open("wb") as output:
+                for chunk in response.iter_bytes(): output.write(chunk)
+        if target.stat().st_size==0: raise RuntimeError("Downloaded Qdrant snapshot is empty")
+        try:
+            deleted=client.delete(f"{base}/collections/{quote(collection,safe='')}/snapshots/{quote(snapshot,safe='')}")
+            deleted.raise_for_status()
+        except httpx.HTTPError as exc:
+            print(f"Warning: could not remove temporary Qdrant snapshot: {type(exc).__name__}",file=sys.stderr)
+        metadata={"collection":collection,"collection_present":True,"snapshot_name":snapshot,"size":target.stat().st_size}
+    Path("/backup/qdrant.json").write_text(json.dumps(metadata,indent=2),encoding="utf-8")
 PY
 
 echo "Archiving uploaded source files..."
@@ -80,7 +87,10 @@ from pathlib import Path
 root=Path("/backup")
 qdrant=json.loads((root/"qdrant.json").read_text(encoding="utf-8"))
 artifacts=["postgres.dump.age","qdrant.snapshot.age","uploads.tar.gz.age"]
-manifest={"format_version":1,"created_at":datetime.now(timezone.utc).isoformat(),"application_commit":os.environ.get("NEXORA_GIT_COMMIT","unknown"),"postgres_image":"postgres:17","qdrant_image":"qdrant/qdrant:v1.19.1","qdrant_collection":qdrant["collection"],"qdrant_snapshot_name":qdrant["snapshot_name"],"artifacts":{name:{"size_bytes":(root/name).stat().st_size,"sha256":(lambda p: hashlib.file_digest(p.open("rb"),"sha256").hexdigest())(root/name)} for name in artifacts}}
+def sha256_file(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream,"sha256").hexdigest()
+manifest={"format_version":1,"created_at":datetime.now(timezone.utc).isoformat(),"application_commit":os.environ.get("NEXORA_GIT_COMMIT","unknown"),"postgres_image":"postgres:17","qdrant_image":"qdrant/qdrant:v1.19.1","qdrant_collection":qdrant["collection"],"qdrant_collection_present":qdrant["collection_present"],"qdrant_snapshot_name":qdrant["snapshot_name"],"artifacts":{name:{"size_bytes":(root/name).stat().st_size,"sha256":sha256_file(root/name)} for name in artifacts}}
 (root/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
 PY
 (cd "$BACKUP_DIR" && sha256sum postgres.dump.age qdrant.snapshot.age uploads.tar.gz.age > SHA256SUMS)

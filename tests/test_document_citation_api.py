@@ -1,4 +1,10 @@
-from backend.db.models import Document, DocumentChunk, DocumentStatus
+from backend.db.models import (
+    Document,
+    DocumentChunk,
+    DocumentGenerationChunk,
+    DocumentProcessingGeneration,
+    DocumentStatus,
+)
 
 
 def _register_and_login(client, email, name):
@@ -125,3 +131,86 @@ def test_chunk_preview_rejects_cross_tenant_access(client, session_factory):
     )
 
     assert response.status_code == 403
+
+
+
+def test_chunk_preview_exposes_only_the_active_generation(client, session_factory):
+    token = _register_and_login(
+        client,
+        "citation-generation@example.com",
+        "Citation Generation",
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    organization = client.post(
+        "/api/v1/organizations",
+        json={"name": "Generation Citation Workspace"},
+        headers=headers,
+    ).json()
+    document = client.post(
+        f"/api/v1/organizations/{organization['id']}/documents",
+        json={"name": "versioned.pdf"},
+        headers=headers,
+    ).json()
+
+    db = session_factory()
+    try:
+        active_generation = DocumentProcessingGeneration(
+            id="active-citation-generation",
+            document_id=document["id"],
+            organization_id=organization["id"],
+            attempt_id="active-attempt",
+            status="active",
+        )
+        staging_generation = DocumentProcessingGeneration(
+            id="staging-citation-generation",
+            document_id=document["id"],
+            organization_id=organization["id"],
+            attempt_id="staging-attempt",
+            status="staging",
+        )
+        db.add_all([active_generation, staging_generation])
+        db.flush()
+        active_chunk = DocumentGenerationChunk(
+            generation_id=active_generation.id,
+            document_id=document["id"],
+            organization_id=organization["id"],
+            chunk_index=0,
+            page_start=1,
+            page_end=1,
+            text="This is the active source passage.",
+        )
+        staging_chunk = DocumentGenerationChunk(
+            generation_id=staging_generation.id,
+            document_id=document["id"],
+            organization_id=organization["id"],
+            chunk_index=0,
+            page_start=1,
+            page_end=1,
+            text="This is unpromoted staging content.",
+        )
+        db.add_all([active_chunk, staging_chunk])
+        db.query(Document).filter(Document.id == document["id"]).update(
+            {
+                Document.active_generation_id: active_generation.id,
+                Document.status: DocumentStatus.PROCESSING,
+            },
+            synchronize_session=False,
+        )
+        db.commit()
+        active_chunk_id = active_chunk.id
+        staging_chunk_id = staging_chunk.id
+    finally:
+        db.close()
+
+    active_response = client.get(
+        f"/api/v1/organizations/{organization['id']}/documents/{document['id']}/chunks/{active_chunk_id}",
+        headers=headers,
+    )
+    staging_response = client.get(
+        f"/api/v1/organizations/{organization['id']}/documents/{document['id']}/chunks/{staging_chunk_id}",
+        headers=headers,
+    )
+
+    assert active_response.status_code == 200
+    assert active_response.json()["text"] == "This is the active source passage."
+    assert staging_response.status_code == 404

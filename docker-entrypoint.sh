@@ -10,8 +10,9 @@ import time
 
 from sqlalchemy import create_engine
 
-url = os.environ["DATABASE_URL"]
-engine = create_engine(url)
+from backend.core.config import settings
+
+engine = create_engine(settings.resolved_database_url)
 
 for attempt in range(1, 31):
     try:

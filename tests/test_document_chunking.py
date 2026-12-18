@@ -323,7 +323,6 @@ def test_known_corpus_document_chunk_count_reasonable():
     """Using the real benchmark-data leave_policy.docx, ensure chunking
     produces a finite, sensible number of chunks. This guards against a
     regression where a separator bug explodes the chunk count."""
-    from pathlib import Path
     from backend.evaluation.dataset import (
         BENCHMARK_DATA_DIR,
         DOCX_CONTENT_TYPE,

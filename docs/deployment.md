@@ -65,8 +65,12 @@ See [backup and restore](backup-restore.md) for the encrypted single-host backup
   reverse proxy terminates TLS and forwards to `127.0.0.1:${API_PORT:-8000}`.
 
 **Required variables** (compose uses `:?` so it refuses to start without them):
-`POSTGRES_PASSWORD`, `JWT_SECRET_KEY`. `DATABASE_URL` is built from
-`POSTGRES_*`; `QDRANT_URL=http://qdrant:6333`; `OLLAMA_BASE_URL` defaults to
+`POSTGRES_PASSWORD`, `JWT_SECRET_KEY`. Compose passes PostgreSQL host, port,
+user, password and database to the API as separate `POSTGRES_*` variables.
+`DATABASE_URL` intentionally contains no password; application startup and
+Alembic construct the final SQLAlchemy URL with `URL.create()`, which safely
+escapes reserved characters in passwords. `QDRANT_URL=http://qdrant:6333`;
+`OLLAMA_BASE_URL` defaults to
 `http://host.docker.internal:11434` (Ollama runs on the Docker host);
 `OLLAMA_MODEL` defaults to `qwen3:8b`; `ENVIRONMENT` defaults to `production`.
 

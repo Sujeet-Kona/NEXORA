@@ -109,6 +109,12 @@ leftover Qdrant points  = 0
 
 See [Evaluation](docs/evaluation.md) for methodology, reproduction steps, limitations, and historical results.
 
+## Web interface
+
+NEXORA includes a same-origin web workspace at `/`. It supports account registration and sign-in, organization selection and creation, PDF/DOCX uploads, document status visibility, streamed RAG chat, and retrieved-source metadata. The client uses the versioned API and keeps access/refresh tokens in page memory; reloading the page requires signing in again.
+
+The inference provider is deployment-configured. When OpenRouter or another external provider is selected, retrieved document passages are sent to that provider for answer generation. Use only public or synthetic demo documents unless the provider's data-handling terms are appropriate for the information being processed. The interface does not claim private/local inference when an external provider is configured.
+
 ## Technology
 
 | Area | Stack |

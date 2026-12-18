@@ -123,6 +123,28 @@ docker compose --env-file /secure/path/prod.env \
 grep '^OLLAMA_BASE_URL=' /secure/path/prod.env
 ```
 
+
+## Zero-cost OpenRouter generation configuration
+
+For the free-router demo, set these values in the private production env file (do not put the key in Git):
+
+```dotenv
+LLM_PROVIDER=openai
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_MODEL=openrouter/free
+OPENAI_API_KEY=your-openrouter-key
+OPENAI_TIMEOUT=120
+OPENAI_MAX_TOKENS=512
+```
+
+The free router's available models, limits and availability can change. NEXORA must fail with a provider error when the selected route is unavailable; do not configure an automatic paid-provider fallback. OpenRouter receives the user question and retrieved document context. Use public or synthetic demo documents unless the provider's current data-handling terms are appropriate for the information being sent. This is not private, local-only inference.
+
+## Caddy reverse proxy
+
+The repository includes `deploy/Caddyfile` as a host-level reverse-proxy template. Point the domain's DNS A/AAAA records at the VM, install Caddy on the host, export `NEXORA_DOMAIN`, and run Caddy with that file. Caddy obtains and renews HTTPS certificates automatically when DNS and inbound TCP ports 80/443 are correctly configured.
+
+The API remains bound to `127.0.0.1:8000`; only Caddy should accept public HTTP/HTTPS traffic. If `API_PORT` changes, update the upstream in the Caddyfile. Do not expose PostgreSQL or Qdrant ports.
+
 ## Start the production stack
 
 Use an explicit production env file (see the **WARNING** above — a bare

@@ -84,6 +84,47 @@ jobs:
           docker compose --env-file .env.compose-check -f docker-compose.prod.yml config -q
           rm -f .env.compose-check
 
+      - name: Build and smoke-test production Compose stack
+        run: |
+          set -eu
+          env_file="$(mktemp)"
+          cleanup() {
+            docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml down -v --remove-orphans >/dev/null 2>&1 || true
+            rm -f "$env_file"
+          }
+          trap cleanup EXIT
+
+          cat > "$env_file" <<'EOF'
+          POSTGRES_USER=nexora
+          POSTGRES_PASSWORD=ci-compose-smoke-password
+          POSTGRES_DB=nexora
+          JWT_SECRET_KEY=ci-compose-smoke-secret-with-more-than-32-characters
+          ENVIRONMENT=production
+          API_BIND_ADDRESS=127.0.0.1
+          API_PORT=18000
+          OLLAMA_BASE_URL=http://host.docker.internal:11434
+          OLLAMA_MODEL=qwen3:8b
+          EOF
+
+          docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml up -d --build
+
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:18000/health >/dev/null; then
+              echo "Production Compose API health check passed"
+              break
+            fi
+            if [ "$attempt" -eq 90 ]; then
+              echo "Production Compose API did not become healthy"
+              docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml ps
+              docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml logs --no-color api
+              exit 1
+            fi
+            sleep 2
+          done
+
+          docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml exec -T api alembic current
+          docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml ps
+
       - name: Apply database migrations
         run: alembic upgrade head
 

@@ -125,8 +125,10 @@ Implemented controls include:
 
 These are known architecture boundaries rather than hidden defects:
 
-- Login throttling is per process. A multi-replica deployment needs shared rate
-  limiting if a global login limit is required.
+- Login, upload, and per-user RAG throttling are process-local for the single
+  API worker. The OpenRouter free-account guard is also process-local; OpenRouter
+  enforces its own account quota. Multi-worker or multi-replica deployments need
+  shared rate limiting rather than these in-memory guards.
 - Uploaded files use local filesystem storage. Multi-replica deployments need
   shared persistent storage or object storage.
 - Uploaded jobs are persisted as `PENDING` document rows and a bounded

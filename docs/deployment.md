@@ -50,7 +50,9 @@ status** of each part as of 2026-12-18.
 - **api** — `build: .`, image `nexora-api:latest`, `depends_on` postgres
   (`service_healthy`) and qdrant (`service_healthy`), `restart: unless-stopped`,
   `extra_hosts: host.docker.internal:host-gateway`, ports
-  `${API_PORT:-8000}:8000`, named volume `api_storage`.
+  `${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000`, named volume
+  `api_storage`. The default loopback bind prevents direct public access; a host
+  reverse proxy terminates TLS and forwards to `127.0.0.1:${API_PORT:-8000}`.
 
 **Required variables** (compose uses `:?` so it refuses to start without them):
 `POSTGRES_PASSWORD`, `JWT_SECRET_KEY`. `DATABASE_URL` is built from
@@ -58,8 +60,10 @@ status** of each part as of 2026-12-18.
 `http://host.docker.internal:11434` (Ollama runs on the Docker host);
 `OLLAMA_MODEL` defaults to `qwen3:8b`; `ENVIRONMENT` defaults to `production`.
 
-Only the API port is published; Postgres and Qdrant are reachable **only** on
-the internal compose network.
+Only the API port is published, bound to loopback by default; Postgres and
+Qdrant are reachable **only** on the internal compose network. Do not override
+`API_BIND_ADDRESS` to `0.0.0.0` unless a separately secured proxy/network design
+requires it.
 
 ### WARNING: `docker compose` auto-loads the repo `.env` (dev-only)
 
@@ -183,7 +187,7 @@ docker compose -p nexora_verify --env-file .env.verify \
 
 # 4. Wait for health, then check
 docker compose -p nexora_verify -f docker-compose.prod.yml ps
-curl -fsS http://localhost:8000/health   # expect {"status":"ok"}
+curl -fsS http://127.0.0.1:8000/health   # expect {"status":"ok"}
 
 # 5. Inspect logs for secrets / leaks (should show none)
 docker compose -p nexora_verify -f docker-compose.prod.yml logs api | grep -iE 'password|secret|token' || echo "no secrets in logs"

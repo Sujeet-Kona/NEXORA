@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from backend.core.logging import LOGGER_NAME
+from backend.core.exceptions import DocumentExtractionError
 from backend.services.document_extraction import (
     ExtractedDocument,
 )
@@ -15,6 +16,7 @@ logger = logging.getLogger(LOGGER_NAME)
 
 DEFAULT_CHUNK_SIZE = 3000
 DEFAULT_CHUNK_OVERLAP = 400
+MAX_DOCUMENT_CHUNKS = 10_000
 
 # Markdown-style heading lines emitted by the structural DOCX extractor.
 # A match here should trigger a chunk boundary whenever possible.
@@ -120,7 +122,12 @@ def split_text(
         for chunk in splitter.split_text(section)
     ]
 
-    return _clean_chunks(raw_chunks)
+    cleaned = _clean_chunks(raw_chunks)
+    if len(cleaned) > MAX_DOCUMENT_CHUNKS:
+        raise DocumentExtractionError(
+            f"Document exceeds the {MAX_DOCUMENT_CHUNKS}-chunk limit"
+        )
+    return cleaned
 
 
 def _flat_text(

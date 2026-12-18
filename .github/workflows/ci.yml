@@ -122,10 +122,14 @@ jobs:
             sleep 2
           done
 
-          curl --fail --silent http://127.0.0.1:18000/readyz | grep -q '"status":"ready"'
-          curl --fail --silent http://127.0.0.1:18000/ | grep -q "NEXORA"
-          curl --fail --silent http://127.0.0.1:18000/static/styles.css | grep -q "prefers-reduced-motion"
-          curl --fail --silent http://127.0.0.1:18000/static/app.js | grep -q "Open cited passage"
+          curl --fail --silent --show-error -o /tmp/nexora-ready.json http://127.0.0.1:18000/readyz
+          grep -q '"status":"ready"' /tmp/nexora-ready.json
+          curl --fail --silent --show-error -o /tmp/nexora-index.html http://127.0.0.1:18000/
+          grep -q "NEXORA" /tmp/nexora-index.html
+          curl --fail --silent --show-error -o /tmp/nexora-styles.css http://127.0.0.1:18000/static/styles.css
+          grep -q "prefers-reduced-motion" /tmp/nexora-styles.css
+          curl --fail --silent --show-error -o /tmp/nexora-app.js http://127.0.0.1:18000/static/app.js
+          grep -q "Open cited passage" /tmp/nexora-app.js
           env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml exec -T api sh -c 'test -w "$HF_HOME"'
           echo "Production Compose frontend and model-cache smoke checks passed"
 

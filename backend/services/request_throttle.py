@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict, deque
 from math import ceil
 from threading import Lock
 from time import monotonic
@@ -25,12 +25,20 @@ class RequestThrottle:
         self._clock = clock
         self._max_keys = max_keys
         self._lock = Lock()
-        self._records: dict[str, deque[float]] = {}
+        self._records: OrderedDict[str, deque[float]] = OrderedDict()
 
     def retry_after(self, key: str) -> int:
         with self._lock:
             now = self._clock()
-            events = self._records.get(key, deque())
+            events = self._records.get(key)
+            if events is None:
+                if len(self._records) >= self._max_keys:
+                    self._records.popitem(last=False)
+                events = deque()
+                self._records[key] = events
+            else:
+                self._records.move_to_end(key)
+
             while events and now - events[0] >= self.window_seconds:
                 events.popleft()
 
@@ -38,17 +46,7 @@ class RequestThrottle:
                 return max(1, ceil(self.window_seconds - (now - events[0])))
 
             events.append(now)
-            self._records[key] = events
-
-            if len(self._records) > self._max_keys:
-                self._prune_empty_records()
-
             return 0
-
-    def _prune_empty_records(self) -> None:
-        for key in list(self._records):
-            if not self._records[key]:
-                del self._records[key]
 
     def clear(self) -> None:
         with self._lock:

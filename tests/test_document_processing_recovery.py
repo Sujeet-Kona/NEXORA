@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import update
 
+import pytest
+
 from backend.db.models import (
     Document,
     DocumentProcessingGeneration,
@@ -34,7 +36,7 @@ def create_processing_document(db, email):
         user_id=user.id,
     )
 
-    document = create_document(
+    create_document(
         db=db,
         organization_id=organization.id,
         uploaded_by=user.id,

@@ -213,8 +213,10 @@ A successful container start is not the deployment sign-off. On the actual VM:
   database-polling worker in the API process. This is restart-recoverable but
   not a separate worker service or high-availability queue.
 - Login throttling and BM25 cache are process-local.
-- OpenRouter free inference is rate-limited (currently 20/minute and 50/day
-  without credit purchases) and dynamically routed; model selection, response
+- The application throttles each user's RAG requests and uploads to 5/minute
+  per organization. When OpenRouter is configured, it also applies a
+  process-local 50/day guard; OpenRouter currently enforces 20/minute and
+  50/day for accounts without credit purchases. Model selection, response
   quality, latency, and availability can vary. Recheck provider limits.
 - The local BGE-M3 and cross-encoder models are CPU-bound on a 2-OCPU A1 VM.
 - Backups, restore drills, monitoring, and load testing remain operator tasks.

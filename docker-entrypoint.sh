@@ -4,7 +4,6 @@ set -e
 # Wait for Postgres to accept connections before running migrations.
 # Only the exception class is logged, never the URL (it carries the password).
 python - <<'PY'
-import os
 import sys
 import time
 

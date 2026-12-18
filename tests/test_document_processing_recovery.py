@@ -462,3 +462,17 @@ def test_dispatcher_skips_metadata_only_pending_documents(
 
     assert document_processing_dispatcher.dispatch_next_pending_document(app) is None
     assert dispatched == []
+
+
+def test_background_worker_defers_when_local_processing_slot_is_busy():
+    from backend.services import document_processing_worker
+
+    semaphore = document_processing_worker._PROCESSING_SEMAPHORE
+    assert semaphore.acquire(blocking=False)
+    try:
+        document_processing_worker.process_document_background(
+            987654,
+            lambda: pytest.fail("worker must not open a session while busy"),
+        )
+    finally:
+        semaphore.release()

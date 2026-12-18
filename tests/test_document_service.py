@@ -412,11 +412,17 @@ def test_failed_initial_upload_persists_orphan_file_cleanup(
     )
 
     class FailingDeleteStorage:
+        saved_key = None
+
         def __init__(self, base_path):
             pass
 
         def save(self, **kwargs):
-            return "organizations/1/documents/1/orphan.pdf"
+            self.__class__.saved_key = (
+                f"organizations/{kwargs['organization_id']}/"
+                f"documents/{kwargs['document_id']}/orphan.pdf"
+            )
+            return self.__class__.saved_key
 
         def delete(self, storage_key):
             raise OSError("simulated storage outage")
@@ -453,7 +459,7 @@ def test_failed_initial_upload_persists_orphan_file_cleanup(
             DocumentCleanupJob.job_type == "storage",
             DocumentCleanupJob.organization_id == organization.id,
             DocumentCleanupJob.storage_key
-            == "organizations/1/documents/1/orphan.pdf",
+            == FailingDeleteStorage.saved_key,
         )
         .one()
     )

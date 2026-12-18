@@ -36,7 +36,7 @@ Services (backend/services/*)       ← all business logic lives here
         ▼
 Repositories (backend/repositories/*) ← data access only
         ▼
-PostgreSQL 17  +  Qdrant (vector DB)  +  Ollama (LLM)
+PostgreSQL 17  +  Qdrant (vector DB)  +  configurable LLM provider
 ```
 
 Each layer has one job:
@@ -84,7 +84,7 @@ NEXORA uses three external systems, each for what it is best at:
    document chunk for fast similarity search. Each point carries
    `organization_id`, `document_id`, `chunk_id`, and `chunk_index` as payload,
    and its point id equals the Postgres chunk id.
-3. **Ollama** — the local LLM runtime (model `qwen3:8b`). Generates the final
+3. **LLM provider** — selected by `LLM_PROVIDER`. Ollama supports local inference; the OpenAI-compatible client can target services such as OpenRouter. When an external provider is active, retrieved document context is sent to that provider. Generates the final
    answer text from the retrieved chunks. An OpenAI-compatible provider is also
    supported but is optional.
 

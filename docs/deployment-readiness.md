@@ -31,16 +31,17 @@ availability, throughput, or scale that has not been measured.
 
 The final hardening/gap-closure baseline reached:
 
-- **Latest exact-head GitHub Actions run:** 706 tests passed, 0 failures,
-  0 errors, and 0 skipped on PR #28 head
+- **Latest fully verified code revision:** 706 tests passed, 0 failures,
+  0 errors, and 0 skipped on PR #28 revision
   `1ea67c20622a4b868bd734e07495efd03013c2a2` (2026-12-18).
 - CI also passed Qdrant service readiness, production Compose configuration
   validation, PostgreSQL 17 migrations, `pip-audit`, and backend byte-compilation.
 - Test report artifact: `pytest-results` from
   [GitHub Actions run 50219223122](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50219223122).
-- Earlier lifecycle baseline: 706 tests passed on
-  `c862b864da5a1cfe4e705ee5d9b88d326a546803`; the exact-head run above now
-  supersedes that evidence for the current PR head.
+- The branch subsequently received a documentation-only update to this
+  readiness assessment (`f4753bd9bda744c8c0d6fc2dea3a5f4209332c03`).
+  That documentation commit has not yet received its own CI run; the code
+  revision tested above is unchanged.
 
 Additional local integration verification on **2026-11-07** used PostgreSQL 17
 and Qdrant 1.19.1 with the integration services running:

@@ -50,16 +50,18 @@ with httpx.Client(timeout=httpx.Timeout(600.0,connect=10.0),headers=headers) as 
         snapshot=created.json().get("result",{}).get("name")
         if not snapshot: raise RuntimeError("Qdrant did not return a snapshot name")
         url=f"{base}/collections/{quote(collection,safe='')}/snapshots/{quote(snapshot,safe='')}"
-        with client.stream("GET",url) as response:
-            response.raise_for_status()
-            with target.open("wb") as output:
-                for chunk in response.iter_bytes(): output.write(chunk)
-        if target.stat().st_size==0: raise RuntimeError("Downloaded Qdrant snapshot is empty")
         try:
-            deleted=client.delete(f"{base}/collections/{quote(collection,safe='')}/snapshots/{quote(snapshot,safe='')}")
-            deleted.raise_for_status()
-        except httpx.HTTPError as exc:
-            print(f"Warning: could not remove temporary Qdrant snapshot: {type(exc).__name__}",file=sys.stderr)
+            with client.stream("GET",url) as response:
+                response.raise_for_status()
+                with target.open("wb") as output:
+                    for chunk in response.iter_bytes(): output.write(chunk)
+            if target.stat().st_size==0: raise RuntimeError("Downloaded Qdrant snapshot is empty")
+        finally:
+            try:
+                deleted=client.delete(f"{base}/collections/{quote(collection,safe='')}/snapshots/{quote(snapshot,safe='')}")
+                deleted.raise_for_status()
+            except httpx.HTTPError as exc:
+                print(f"Warning: could not remove temporary Qdrant snapshot: {type(exc).__name__}",file=sys.stderr)
         metadata={"collection":collection,"collection_present":True,"snapshot_name":snapshot,"size":target.stat().st_size}
     Path("/backup/qdrant.json").write_text(json.dumps(metadata,indent=2),encoding="utf-8")
 PY

@@ -1,7 +1,7 @@
 # Deployment
 
 This document covers how NEXORA is packaged and deployed, and the **verification
-status** of each part as of 2026-11-07.
+status** of each part as of 2026-12-18.
 
 ## Packaging artifacts
 
@@ -12,7 +12,7 @@ status** of each part as of 2026-11-07.
 | `docker-compose.prod.yml` | Wires API + `postgres:17` + `qdrant:v1.19.1` with named volumes. |
 | `docker-compose.yml` | Dev-only: Postgres + Qdrant (no API). |
 | `.dockerignore` | Keeps `.git`, `.venv`, `.env`, tests, caches, and `*.md` out of the image. |
-| `.github/workflows/ci.yml` | CI: Postgres-only service, migrations, `pip-audit`, compileall, `pytest -q`. |
+| `.github/workflows/ci.yml` | CI: PostgreSQL 17 + Qdrant services, Qdrant readiness, production Compose syntax validation, migrations, `pip-audit`, compileall, `pytest -q`. |
 
 ## The API image
 
@@ -44,12 +44,16 @@ status** of each part as of 2026-11-07.
 
 - **postgres** — `postgres:17`, healthcheck `pg_isready`, named volume
   `postgres_storage`. Not published to the host.
-- **qdrant** — `qdrant/qdrant:v1.19.1`, named volume `qdrant_storage`. Not
-  published to the host.
+- **qdrant** — `qdrant/qdrant:v1.19.1`, named volume `qdrant_storage`,
+  `/readyz` healthcheck using Bash TCP probing (the Qdrant image does not ship
+  curl/wget). Not published to the host. The API waits for Qdrant readiness
+  before startup recovery touches the vector store.
 - **api** — `build: .`, image `nexora-api:latest`, `depends_on` postgres
-  (`service_healthy`) and qdrant (`service_started`), `restart: unless-stopped`,
+  (`service_healthy`) and qdrant (`service_healthy`), `restart: unless-stopped`,
   `extra_hosts: host.docker.internal:host-gateway`, ports
-  `${API_PORT:-8000}:8000`, named volume `api_storage`.
+  `${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000`, named volume
+  `api_storage`. The default loopback bind prevents direct public access; a host
+  reverse proxy terminates TLS and forwards to `127.0.0.1:${API_PORT:-8000}`.
 
 **Required variables** (compose uses `:?` so it refuses to start without them):
 `POSTGRES_PASSWORD`, `JWT_SECRET_KEY`. `DATABASE_URL` is built from
@@ -57,8 +61,10 @@ status** of each part as of 2026-11-07.
 `http://host.docker.internal:11434` (Ollama runs on the Docker host);
 `OLLAMA_MODEL` defaults to `qwen3:8b`; `ENVIRONMENT` defaults to `production`.
 
-Only the API port is published; Postgres and Qdrant are reachable **only** on
-the internal compose network.
+Only the API port is published, bound to loopback by default; Postgres and
+Qdrant are reachable **only** on the internal compose network. Do not override
+`API_BIND_ADDRESS` to `0.0.0.0` unless a separately secured proxy/network design
+requires it.
 
 ### WARNING: `docker compose` auto-loads the repo `.env` (dev-only)
 
@@ -103,7 +109,9 @@ starting:
 
 ```bash
 docker compose --env-file /secure/path/prod.env \
-  -f docker-compose.prod.yml config | grep -E 'JWT_SECRET_KEY|OLLAMA_BASE_URL'
+  -f docker-compose.prod.yml config -q
+# Inspect non-secret routing configuration separately; never print resolved secrets.
+grep '^OLLAMA_BASE_URL=' /secure/path/prod.env
 ```
 
 ## Start the production stack
@@ -182,7 +190,7 @@ docker compose -p nexora_verify --env-file .env.verify \
 
 # 4. Wait for health, then check
 docker compose -p nexora_verify -f docker-compose.prod.yml ps
-curl -fsS http://localhost:8000/health   # expect {"status":"ok"}
+curl -fsS http://127.0.0.1:8000/health   # expect {"status":"ok"}
 
 # 5. Inspect logs for secrets / leaks (should show none)
 docker compose -p nexora_verify -f docker-compose.prod.yml logs api | grep -iE 'password|secret|token' || echo "no secrets in logs"
@@ -203,17 +211,19 @@ databases are affected.
 
 ## CI pipeline
 
-`.github/workflows/ci.yml` runs on push to `main` and on pull requests:
+`.github/workflows/ci.yml` runs on pushes to `main` and `nexora/final-hardening`,
+and on pull requests:
 
-- Service container: **`postgres:17` only** (no Qdrant, no Ollama — tests use
-  fakes/in-memory for those).
+- Service containers: **`postgres:17` and `qdrant/qdrant:v1.19.1`**. Qdrant
+  readiness is checked before the test suite; Ollama is not required by CI.
 - Env: `DATABASE_URL` and `TEST_DATABASE_URL` (name contains `test`), a
   CI-only insecure `JWT_SECRET_KEY`, `JWT_ALGORITHM=HS256`,
   `STORAGE_BACKEND=local`, `STORAGE_PATH=storage`. `ENVIRONMENT` is **not** set
   (so it defaults to development and prod fail-fast is not triggered).
-- Steps: checkout → setup-python 3.12 (pip cache) → install deps →
-  `alembic upgrade head` → `pip-audit -r requirements.txt` →
-  `python -m compileall -q backend` → `pytest -q`.
+- Steps: checkout → setup-python 3.12 (pip cache) → install deps → validate
+  production Compose syntax with throwaway credentials → `alembic upgrade head`
+  → `pip-audit -r requirements.txt` → `python -m compileall -q backend` →
+  `pytest -q` with JUnit report upload.
 
 ## Recommended production architecture
 

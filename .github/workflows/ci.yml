@@ -23,10 +23,15 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      qdrant:
+        image: qdrant/qdrant:v1.19.1
+        ports:
+          - 6333:6333
 
     env:
       DATABASE_URL: postgresql+psycopg://nexora:nexora@localhost:5432/nexora_test
       TEST_DATABASE_URL: postgresql+psycopg://nexora:nexora@localhost:5432/nexora_test
+      QDRANT_URL: http://localhost:6333
       JWT_SECRET_KEY: ci-only-insecure-secret-do-not-use-in-production
       JWT_ALGORITHM: HS256
       STORAGE_BACKEND: local
@@ -45,6 +50,80 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
+
+      - name: Wait for Qdrant
+        run: |
+          python - <<'PY'
+          import time
+          from urllib.error import URLError
+          from urllib.request import urlopen
+
+          for attempt in range(60):
+              try:
+                  with urlopen("http://localhost:6333/collections", timeout=2) as response:
+                      if response.status == 200:
+                          print("Qdrant is ready")
+                          break
+              except (OSError, URLError):
+                  time.sleep(1)
+          else:
+              raise SystemExit("Qdrant did not become ready within 60 seconds")
+          PY
+
+      - name: Validate production Compose configuration
+        run: |
+          cat > .env.compose-check <<'EOF'
+          POSTGRES_USER=nexora
+          POSTGRES_PASSWORD=compose-check-only-password
+          POSTGRES_DB=nexora
+          JWT_SECRET_KEY=compose-check-only-secret-with-more-than-32-characters
+          OLLAMA_BASE_URL=http://host.docker.internal:11434
+          OLLAMA_MODEL=qwen3:8b
+          ENVIRONMENT=production
+          EOF
+          docker compose --env-file .env.compose-check -f docker-compose.prod.yml config -q
+          rm -f .env.compose-check
+
+      - name: Build and smoke-test production Compose stack
+        run: |
+          set -eu
+          env_file="$(mktemp)"
+          cleanup() {
+            env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml down -v --remove-orphans >/dev/null 2>&1 || true
+            rm -f "$env_file"
+          }
+          trap cleanup EXIT
+
+          cat > "$env_file" <<'EOF'
+          POSTGRES_USER=nexora
+          POSTGRES_PASSWORD=ci-compose-smoke-password
+          POSTGRES_DB=nexora
+          JWT_SECRET_KEY=ci-compose-smoke-secret-with-more-than-32-characters
+          ENVIRONMENT=production
+          API_BIND_ADDRESS=127.0.0.1
+          API_PORT=18000
+          OLLAMA_BASE_URL=http://host.docker.internal:11434
+          OLLAMA_MODEL=qwen3:8b
+          EOF
+
+          env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml up -d --build
+
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:18000/health >/dev/null; then
+              echo "Production Compose API health check passed"
+              break
+            fi
+            if [ "$attempt" -eq 90 ]; then
+              echo "Production Compose API did not become healthy"
+              env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml ps
+              env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml logs --no-color api
+              exit 1
+            fi
+            sleep 2
+          done
+
+          env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml exec -T api alembic current
+          env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml ps
 
       - name: Apply database migrations
         run: alembic upgrade head

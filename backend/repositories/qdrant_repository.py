@@ -21,11 +21,13 @@ class QdrantRepository:
         elif settings.qdrant_api_key:
             self.client = QdrantClient(
                 url=settings.qdrant_url,
+                timeout=settings.qdrant_request_timeout_seconds,
                 api_key=settings.qdrant_api_key,
             )
         else:
             self.client = QdrantClient(
                 url=settings.qdrant_url,
+                timeout=settings.qdrant_request_timeout_seconds,
             )
 
     @staticmethod
@@ -163,6 +165,7 @@ class QdrantRepository:
             self.client.upsert(
                 collection_name=settings.qdrant_collection,
                 wait=True,
+                ordering="strong",
                 points=points,
             )
 
@@ -180,6 +183,7 @@ class QdrantRepository:
             self.client.delete(
                 collection_name=settings.qdrant_collection,
                 wait=True,
+                ordering="strong",
                 points_selector=models.FilterSelector(
                     filter=models.Filter(
                         must=[
@@ -216,6 +220,7 @@ class QdrantRepository:
             self.client.delete(
                 collection_name=settings.qdrant_collection,
                 wait=True,
+                ordering="strong",
                 points_selector=models.FilterSelector(
                     filter=models.Filter(
                         must=[
@@ -236,6 +241,69 @@ class QdrantRepository:
             )
 
         _do()
+
+    def count_document_chunks(
+        self,
+        document_id: int,
+        organization_id: int,
+    ) -> int:
+        """Count every vector owned by one document and tenant."""
+        self.ensure_collection()
+
+        @self._wrap("document count", organization_id=organization_id)
+        def _do():
+            result = self.client.count(
+                collection_name=settings.qdrant_collection,
+                count_filter=models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="organization_id",
+                            match=models.MatchValue(value=organization_id),
+                        ),
+                        models.FieldCondition(
+                            key="document_id",
+                            match=models.MatchValue(value=document_id),
+                        ),
+                    ]
+                ),
+                exact=True,
+            )
+            return result.count
+
+        return _do()
+
+    def count_legacy_document_chunks(
+        self,
+        document_id: int,
+        organization_id: int,
+    ) -> int:
+        """Count only legacy vectors for one document and tenant."""
+        self.ensure_collection()
+
+        @self._wrap("legacy count", organization_id=organization_id)
+        def _do():
+            result = self.client.count(
+                collection_name=settings.qdrant_collection,
+                count_filter=models.Filter(
+                    must=[
+                        models.FieldCondition(
+                            key="organization_id",
+                            match=models.MatchValue(value=organization_id),
+                        ),
+                        models.FieldCondition(
+                            key="document_id",
+                            match=models.MatchValue(value=document_id),
+                        ),
+                        models.IsEmptyCondition(
+                            is_empty=models.PayloadField(key="generation_id"),
+                        ),
+                    ]
+                ),
+                exact=True,
+            )
+            return result.count
+
+        return _do()
 
     def search(
         self,
@@ -362,6 +430,7 @@ class QdrantRepository:
             self.client.upsert(
                 collection_name=settings.qdrant_collection,
                 wait=True,
+                ordering="strong",
                 points=points,
             )
         _do()
@@ -384,6 +453,7 @@ class QdrantRepository:
             self.client.delete(
                 collection_name=settings.qdrant_collection,
                 wait=True,
+                ordering="strong",
                 points_selector=models.FilterSelector(
                     filter=models.Filter(
                         must=[

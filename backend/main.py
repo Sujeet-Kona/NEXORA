@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -18,6 +19,11 @@ from backend.dependencies.database import get_session_factory
 from backend.services.document_processing_recovery import (
     recover_stale_processing_documents,
 )
+from backend.repositories.document_lifecycle_repository import (
+    reconcile_document_cleanup_jobs,
+)
+from backend.services.providers import get_qdrant_repository
+from backend.services.storage import LocalStorage
 
 
 configure_logging()
@@ -45,14 +51,54 @@ def recover_stale_processing_jobs(
                 "Recovered stale document processing jobs at startup",
                 extra={"recovered_count": recovered},
             )
+        reconcile_document_cleanup_jobs(
+            db,
+            get_qdrant_repository(),
+            LocalStorage(settings.storage_path),
+        )
     finally:
         db.close()
+
+
+def _reconcile_cleanup_for_app(application: FastAPI) -> None:
+    session_factory_provider = application.dependency_overrides.get(
+        get_session_factory,
+        get_session_factory,
+    )
+    db = session_factory_provider()()
+    try:
+        reconcile_document_cleanup_jobs(
+            db,
+            get_qdrant_repository(),
+            LocalStorage(settings.storage_path),
+        )
+    finally:
+        db.close()
+
+
+async def _cleanup_reconciliation_loop(application: FastAPI) -> None:
+    while True:
+        await asyncio.sleep(30)
+        try:
+            await asyncio.to_thread(_reconcile_cleanup_for_app, application)
+        except Exception:
+            logger.exception("Periodic document cleanup reconciliation failed")
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     recover_stale_processing_jobs(application)
-    yield
+    cleanup_task = asyncio.create_task(
+        _cleanup_reconciliation_loop(application)
+    )
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
+        try:
+            await cleanup_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(

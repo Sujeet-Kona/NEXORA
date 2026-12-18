@@ -1,6 +1,9 @@
-﻿import pytest
+﻿import os
+from uuid import uuid4
+
+import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -41,6 +44,44 @@ def db():
 @pytest.fixture()
 def session_factory():
     return TestingSessionLocal
+
+
+@pytest.fixture()
+def postgres_db():
+    """Isolated PostgreSQL schema for real database/vector-store race tests."""
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("TEST_DATABASE_URL is required for PostgreSQL integration tests")
+
+    schema_name = f"nexora_it_{uuid4().hex}"
+    admin_engine = create_engine(database_url)
+    test_engine = None
+
+    try:
+        with admin_engine.begin() as connection:
+            connection.execute(text(f'CREATE SCHEMA "{schema_name}"'))
+
+        test_engine = create_engine(
+            database_url,
+            connect_args={"options": f"-csearch_path={schema_name}"},
+        )
+        Base.metadata.create_all(bind=test_engine)
+        postgres_session_factory = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            bind=test_engine,
+        )
+        session = postgres_session_factory()
+        try:
+            yield session
+        finally:
+            session.close()
+    finally:
+        if test_engine is not None:
+            test_engine.dispose()
+        with admin_engine.begin() as connection:
+            connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema_name}" CASCADE'))
+        admin_engine.dispose()
 
 
 @pytest.fixture(autouse=True)

@@ -1,16 +1,18 @@
 # Deployment Readiness
 
-**Assessment date:** 2026-11-07  
+**Assessment date:** 2026-12-18  
 **Scope:** current NEXORA codebase after final hardening, gap closure, evaluation
 updates, and documentation cleanup.
 
 ## 1. Executive status
 
-### Application baseline: READY FOR RESUME / PORTFOLIO USE
+### Repository engineering baseline: VERIFIED
 
 The application has a verified engineering baseline with automated tests,
 PostgreSQL migrations, tenant-scoped authorization, retrieval evaluation,
-security controls, document lifecycle recovery, and CI checks.
+security controls, document lifecycle recovery, and CI checks. The deployment
+repository now includes a production Compose stack with Qdrant readiness gating,
+loopback-only API publishing by default, and CI validation of Compose syntax.
 
 ### Public production deployment: NOT CLAIMED
 
@@ -27,13 +29,25 @@ availability, throughput, or scale that has not been measured.
 
 ### Automated test and CI baseline
 
-The final hardening/gap-closure baseline reached:
+The latest PR CI verification for the durable document-lifecycle and
+deployment-readiness changes completed successfully:
 
-- **GitHub Actions baseline:** 588 tests passed, 2 skipped, 0 failures
-- dependency security audit included in CI via `pip-audit`
-- backend byte-compilation checked in CI
-- Alembic migrations executed in CI against PostgreSQL 17
-- latest recorded CI evidence: [GitHub Actions run 42267665394](https://github.com/Sujeet-Kona/NEXORA/actions/runs/42267665394)
+- **706 tests passed**, with no failures, errors, or skips, in 142.99 seconds.
+- GitHub Actions run [50326702331](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50326702331)
+  (run #543) tested PR #28's merge commit
+  `30afdd01da59353f01356384f09dae267595d412`, which includes PR head
+  `2dba7162341b7bef5be23215fe349deedc0bc103`.
+- Run #543 built the production API image and booted the isolated production
+  Compose stack. PostgreSQL and Qdrant became healthy, the API `/health`
+  endpoint passed, and in-container Alembic reported
+  `a4b5c6d7e8f9 (head)`.
+- The run also passed Qdrant service readiness, production Compose
+  configuration validation, PostgreSQL migrations, `pip-audit`
+  (`No known vulnerabilities found`), backend byte-compilation, and the
+  full pytest suite. The `pytest-results` artifact uploaded successfully.
+- The PostgreSQL + real-Qdrant integration tests exercised generation
+  upsert/query/delete/count operations, including the delayed-upsert lifecycle
+  regression coverage.
 
 Additional local integration verification on **2026-11-07** used PostgreSQL 17
 and Qdrant 1.19.1 with the integration services running:
@@ -122,24 +136,29 @@ These are known architecture boundaries rather than hidden defects:
 
 ## 4. Reliability readiness
 
-The document lifecycle now includes explicit handling for:
+The document lifecycle includes explicit handling for:
 
-- `PENDING → PROCESSING → READY`
-- `PROCESSING → FAILED`
-- `FAILED → PENDING` retry
-- stale `PROCESSING → PENDING` recovery
-- serialized replacement/deletion operations using PostgreSQL row locks
-- processing lease refresh before external indexing
-- Qdrant mutation only after the corresponding document row is locked
+- `PENDING → PROCESSING → READY`, failure, retry, and stale-processing recovery.
+- PostgreSQL row-locking and attempt/lease ownership checks around document
+  replacement, deletion, and generation writes.
+- Durable Qdrant generation-write intents recorded before external upserts.
+- Durable cleanup jobs for retired/abandoned generations, legacy vectors,
+  superseded files, and document-deletion tombstones.
+- Retryable cleanup with leases/backoff, organization/document/generation
+  scoping, idempotent deletes, and protection for active generations.
+- Startup and periodic reconciliation of pending cleanup work.
 
-Normal retrieval exposes only chunks belonging to `READY` documents. This
-prevents a document that is stuck or recovering from becoming normally
-searchable through stale lifecycle state.
+Normal retrieval exposes only chunks belonging to the active generation of a
+`READY` document. Deletion commits a durable tombstone before physical cleanup;
+Qdrant and file deletion can therefore remain pending and be retried without
+making the deleted document available again.
 
-The system still does not pretend that PostgreSQL and Qdrant form a distributed
-transaction. A process failure during an external-index operation can leave
-operationally stale vectors; lifecycle state prevents those vectors from being
-used normally, and cleanup/reprocessing handles the document path.
+PostgreSQL and Qdrant are not a distributed transaction. The write-intent
+expiry uses the configured Qdrant request timeout plus a conservative grace
+period. This is an operational bound, not a mathematical guarantee against an
+arbitrarily delayed server-side write. The real-Qdrant delayed-upsert regression
+test runs in CI, but production behavior still depends on the configured
+timeouts, Qdrant availability, and reconciler execution.
 
 ## 5. Evaluation limitations
 
@@ -162,16 +181,17 @@ not substituted for the current retrieval benchmark.
 
 Before using NEXORA for real external traffic, the deployment should provide:
 
-1. `ENVIRONMENT=production` with a fresh strong `JWT_SECRET_KEY`.
+1. `ENVIRONMENT=production` with a fresh strong `JWT_SECRET_KEY` supplied via an explicit production env file (never reuse the development `.env`).
 2. Secure PostgreSQL credentials and backups with a tested restore procedure.
 3. Persistent Qdrant storage and persistent document storage.
-4. TLS termination and explicit CORS configuration.
+4. TLS termination at a host reverse proxy; production Compose binds the API to `127.0.0.1` by default. Configure explicit CORS origins.
 5. Shared rate limiting if multiple API replicas are deployed.
 6. Durable background-job infrastructure if ingestion volume requires it.
 7. Centralized logs/metrics/tracing and alerting.
 8. Load testing at expected concurrency and documented capacity limits.
 9. Production-grade model serving or a managed LLM provider.
 10. Secret management outside the repository.
+11. Repeat the Docker image build and isolated Compose smoke test on the actual target host; CI proves the repository stack boots in a clean runner, not that the target host's networking, storage, model endpoint, or reverse proxy is configured correctly.
 
 These are deployment requirements, not reasons to add unnecessary infrastructure
 to the student project itself.

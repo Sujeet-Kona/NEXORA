@@ -3,7 +3,16 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from backend.db.models import Document, DocumentProcessingGeneration, DocumentStatus
+from backend.db.models import (
+    Document,
+    DocumentCleanupJob,
+    DocumentProcessingGeneration,
+    DocumentStatus,
+)
+from backend.repositories.document_lifecycle_repository import (
+    process_document_cleanup_job,
+)
+from backend.services.storage import LocalStorage
 from backend.repositories.document_generation_repository import (
     create_staging_generation,
     get_staging_generation_chunks,
@@ -591,7 +600,7 @@ def _failed_candidate(db, email):
     return document, attempt_id, generation_id
 
 
-def test_cleanup_failed_candidate_is_scoped_and_retry_safe(db):
+def test_cleanup_failed_candidate_is_scoped_and_retry_safe(db, tmp_path):
     document, attempt_id, generation_id = _failed_candidate(
         db, "generation-cleanup-retry-safe@example.com"
     )
@@ -600,15 +609,29 @@ def test_cleanup_failed_candidate_is_scoped_and_retry_safe(db):
 
     assert cleanup_failed_generation_artifacts(*args) is True
     db.commit()
+    job = (
+        db.query(DocumentCleanupJob)
+        .filter(
+            DocumentCleanupJob.job_type == "generation",
+            DocumentCleanupJob.generation_id == generation_id,
+        )
+        .one()
+    )
+    assert process_document_cleanup_job(
+        db, job.id, vector_store, LocalStorage(str(tmp_path))
+    ) is True
     assert cleanup_failed_generation_artifacts(*args) is True
     db.commit()
-    assert len(vector_store.delete_calls) == 2
-    assert len(vector_store.count_calls) == 2
-    assert all(call == {
+    assert process_document_cleanup_job(
+        db, job.id, vector_store, LocalStorage(str(tmp_path))
+    ) is True
+    assert len(vector_store.delete_calls) == 1
+    assert len(vector_store.count_calls) == 1
+    assert vector_store.delete_calls[0] == {
         "generation_id": generation_id,
         "document_id": document.id,
         "organization_id": document.organization_id,
-    } for call in vector_store.delete_calls)
+    }
     assert get_staging_generation_chunks(db, generation_id, document.organization_id) == []
 
 
@@ -635,26 +658,45 @@ def test_cleanup_rejects_active_generation(db):
     assert vector_store.delete_calls == []
 
 
-def test_cleanup_fails_closed_when_vector_delete_verification_fails(db):
+def test_cleanup_fails_closed_when_vector_delete_verification_fails(db, tmp_path):
     document, attempt_id, generation_id = _failed_candidate(
         db, "generation-cleanup-vector-error@example.com"
     )
     vector_store = _CleanupVectorStub(error=RuntimeError("qdrant unavailable"))
     assert cleanup_failed_generation_artifacts(
         db, generation_id, document.id, document.organization_id, attempt_id, vector_store
+    ) is True
+    db.commit()
+    job = (
+        db.query(DocumentCleanupJob)
+        .filter(DocumentCleanupJob.generation_id == generation_id)
+        .one()
+    )
+    assert process_document_cleanup_job(
+        db, job.id, vector_store, LocalStorage(str(tmp_path))
     ) is False
-    db.rollback()
+    assert job.status == "pending"
     assert get_staging_generation_chunks(db, generation_id, document.organization_id)
 
-def test_cleanup_retains_sql_chunks_when_vector_count_is_nonzero(db):
+
+def test_cleanup_retains_sql_chunks_when_vector_count_is_nonzero(db, tmp_path):
     document, attempt_id, generation_id = _failed_candidate(
         db, "generation-cleanup-count-not-zero@example.com"
     )
     vector_store = _CleanupVectorStub(initial_count=1, remaining_after_delete=1)
     assert cleanup_failed_generation_artifacts(
         db, generation_id, document.id, document.organization_id, attempt_id, vector_store
+    ) is True
+    db.commit()
+    job = (
+        db.query(DocumentCleanupJob)
+        .filter(DocumentCleanupJob.generation_id == generation_id)
+        .one()
+    )
+    assert process_document_cleanup_job(
+        db, job.id, vector_store, LocalStorage(str(tmp_path))
     ) is False
-    db.rollback()
+    assert job.status == "pending"
     assert get_staging_generation_chunks(db, generation_id, document.organization_id)
 
 

@@ -41,6 +41,13 @@ from backend.repositories.organization_repository import (
     get_organization_by_id,
 )
 from backend.repositories.qdrant_repository import QdrantRepository
+from backend.repositories.document_lifecycle_repository import (
+    enqueue_document_cleanup_job,
+    enqueue_generation_cleanup_job,
+    enqueue_legacy_cleanup_job,
+    enqueue_storage_cleanup_job,
+    process_document_cleanup_job,
+)
 from backend.services.audit_service import record_audit_event
 from backend.services.bm25_service import invalidate_bm25_index
 from backend.services.storage import LocalStorage
@@ -257,7 +264,35 @@ def upload_document_service(
     except Exception as exc:
         db.rollback()
         if storage_key:
-            storage.delete(storage_key)
+            try:
+                storage.delete(storage_key)
+            except Exception:
+                # The initial-upload path must be just as crash-safe as
+                # version replacement: retain a durable retry if rollback
+                # cleanup cannot remove the newly written file.
+                db.rollback()
+                try:
+                    orphan_job_id = enqueue_storage_cleanup_job(
+                        db,
+                        document.id,
+                        document.organization_id,
+                        storage_key,
+                    )
+                    db.commit()
+                    logger.warning(
+                        "Unreferenced initial-upload file queued for cleanup",
+                        extra={
+                            "document_id": document.id,
+                            "cleanup_job_id": orphan_job_id,
+                        },
+                        exc_info=True,
+                    )
+                except Exception:
+                    db.rollback()
+                    logger.exception(
+                        "Could not persist cleanup for an unreferenced initial upload",
+                        extra={"document_id": document.id},
+                    )
         raise DocumentUploadFailedError("Document upload failed") from exc
 
 
@@ -283,9 +318,10 @@ def upload_document_version_service(
     )
     _require_admin_or_owner(membership)
 
-    # Hold the document row lock across legacy-vector cleanup and file
-    # replacement. The generation-aware processing pipeline stages new vectors
-    # separately; active generation vectors must not be purged here.
+    # Hold the document row lock while replacing SQL/file metadata and
+    # persisting cleanup jobs. Legacy vectors and the superseded file are
+    # removed after commit; active generation vectors remain available until
+    # the replacement generation is promoted.
     document = get_document_by_id_for_update(
         db=db,
         document_id=document_id,
@@ -304,6 +340,8 @@ def upload_document_version_service(
     storage = LocalStorage(settings.storage_path)
     previous_storage_key = document.storage_key
     new_storage_key = None
+    legacy_cleanup_job_id = None
+    storage_cleanup_job_id = None
 
     try:
         new_storage_key = storage.save(
@@ -313,20 +351,23 @@ def upload_document_version_service(
             content=content,
         )
 
-        try:
-            qdrant_repository.delete_legacy_document_chunks(
-                document_id=document.id,
-                organization_id=document.organization_id,
-            )
-        except Exception as exc:
-            raise DocumentDeletionFailedError(
-                "Existing document vectors could not be purged"
-            ) from exc
-
         delete_chunks_for_document(
             db=db,
             document_id=document.id,
             organization_id=document.organization_id,
+        )
+
+        # Persist external cleanup intents in the same transaction as the
+        # document-version update. A Qdrant/filesystem outage must not leave
+        # SQL committed with an untracked external artifact.
+        legacy_cleanup_job_id = enqueue_legacy_cleanup_job(
+            db, document.id, document.organization_id
+        )
+        storage_cleanup_job_id = enqueue_storage_cleanup_job(
+            db,
+            document.id,
+            document.organization_id,
+            previous_storage_key,
         )
 
         updated_document = replace_document_file(
@@ -338,28 +379,69 @@ def upload_document_version_service(
             content_type=content_type,
         )
 
-    except DocumentDeletionFailedError:
-        db.rollback()
-        if new_storage_key:
-            storage.delete(new_storage_key)
-        raise
-
     except Exception as exc:
         db.rollback()
         if new_storage_key:
-            storage.delete(new_storage_key)
+            try:
+                storage.delete(new_storage_key)
+            except Exception:
+                # If rollback cleanup also fails, persist an orphan-file job
+                # outside the failed replacement transaction.
+                db.rollback()
+                try:
+                    orphan_job_id = enqueue_storage_cleanup_job(
+                        db,
+                        document.id,
+                        document.organization_id,
+                        new_storage_key,
+                    )
+                    db.commit()
+                    logger.warning(
+                        "Unreferenced replacement file queued for cleanup",
+                        extra={
+                            "document_id": document.id,
+                            "cleanup_job_id": orphan_job_id,
+                        },
+                        exc_info=True,
+                    )
+                except Exception:
+                    db.rollback()
+                    logger.exception(
+                        "Could not persist cleanup for an unreferenced upload",
+                        extra={"document_id": document.id},
+                    )
         raise DocumentUploadFailedError("Document upload failed") from exc
 
-    invalidate_bm25_index(organization_id)
-
-    if previous_storage_key:
+    for cleanup_job_id in (legacy_cleanup_job_id, storage_cleanup_job_id):
+        if cleanup_job_id is None:
+            continue
         try:
-            storage.delete(previous_storage_key)
-        except Exception:
-            logger.warning(
-                "Previous document version file could not be deleted",
-                extra={"document_id": document.id},
+            cleaned = process_document_cleanup_job(
+                db,
+                cleanup_job_id,
+                qdrant_repository,
+                storage,
             )
+        except Exception:
+            db.rollback()
+            logger.exception(
+                "Document replacement cleanup runner failed",
+                extra={
+                    "document_id": document.id,
+                    "cleanup_job_id": cleanup_job_id,
+                },
+            )
+            cleaned = False
+        if not cleaned:
+            logger.warning(
+                "Document replacement cleanup deferred or will be retried",
+                extra={
+                    "document_id": document.id,
+                    "cleanup_job_id": cleanup_job_id,
+                },
+            )
+
+    invalidate_bm25_index(organization_id)
 
     record_audit_event(
         db,
@@ -479,7 +561,7 @@ def update_document_status_service(
         # before update_document_status commits the status/token change.
         old_attempt_id = document.processing_attempt_id
         if old_attempt_id is not None:
-            (
+            stale_generations = (
                 db.query(DocumentProcessingGeneration)
                 .filter(
                     DocumentProcessingGeneration.document_id == document.id,
@@ -491,11 +573,17 @@ def update_document_status_service(
                         document.active_generation_id
                     ),
                 )
-                .update(
-                    {DocumentProcessingGeneration.status: "abandoned"},
-                    synchronize_session=False,
-                )
+                .with_for_update()
+                .all()
             )
+            for generation in stale_generations:
+                generation.status = "abandoned"
+                enqueue_generation_cleanup_job(
+                    db,
+                    generation.id,
+                    document.id,
+                    document.organization_id,
+                )
         document.processing_attempt_id = None
         document.processing_lease_expires_at = None
 
@@ -539,9 +627,9 @@ def delete_document_service(
     )
     _require_admin_or_owner(membership)
 
-    # Keep the row locked until Qdrant has been purged and the SQL delete is
-    # committed. A processing worker therefore cannot claim the document in
-    # the middle of a cross-store deletion.
+    # Lock the row while capturing generation scope and committing the
+    # tombstone with SQL deletion. The tombstone then blocks all later writes;
+    # physical Qdrant/file cleanup runs from the durable job.
     document = get_document_by_id_for_update(
         db=db,
         document_id=document_id,
@@ -556,34 +644,55 @@ def delete_document_service(
             "Document cannot be deleted while it is processing"
         )
 
-    try:
-        qdrant_repository.delete_document_chunks(
-            document_id=document.id,
-            organization_id=document.organization_id,
-        )
-    except Exception as exc:
-        raise DocumentDeletionFailedError(
-            "Document vectors could not be purged"
-        ) from exc
-
     storage = LocalStorage(settings.storage_path)
     storage_key = document.storage_key
-
-    delete_document(db=db, document=document)
-    invalidate_bm25_index(organization_id)
-
-    if storage_key:
-        try:
-            storage.delete(storage_key)
-        except Exception:
-            # SQL deletion and vector purge are already committed. A local
-            # file-cleanup failure must not turn a successful delete into an
-            # API error; report it for later operational cleanup instead.
-            logger.warning(
-                "Deleted document file could not be removed",
-                extra={"document_id": document_id},
-                exc_info=True,
+    generation_ids = [
+        row.id
+        for row in (
+            db.query(DocumentProcessingGeneration.id)
+            .filter(
+                DocumentProcessingGeneration.document_id == document.id,
+                DocumentProcessingGeneration.organization_id == document.organization_id,
             )
+            .order_by(DocumentProcessingGeneration.id.asc())
+            .all()
+        )
+    ]
+
+    # Persist the tombstone and all external cleanup scope in the same SQL
+    # transaction as document deletion. The job has no FK and survives cascades.
+    cleanup_job_id = enqueue_document_cleanup_job(
+        db,
+        document.id,
+        document.organization_id,
+        generation_ids,
+        storage_key,
+    )
+    delete_document(db=db, document=document)
+
+    # Best-effort immediate execution. If an upsert is still in flight, or any
+    # external cleanup fails, the durable job remains pending for reconciliation.
+    try:
+        cleaned = process_document_cleanup_job(
+            db,
+            cleanup_job_id,
+            qdrant_repository,
+            storage,
+        )
+    except Exception:
+        db.rollback()
+        logger.exception(
+            "Document deletion cleanup runner failed",
+            extra={"document_id": document_id, "cleanup_job_id": cleanup_job_id},
+        )
+        cleaned = False
+    if not cleaned:
+        logger.warning(
+            "Document deletion cleanup deferred or will be retried",
+            extra={"document_id": document_id, "cleanup_job_id": cleanup_job_id},
+        )
+
+    invalidate_bm25_index(organization_id)
 
     record_audit_event(
         db,

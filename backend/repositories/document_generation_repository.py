@@ -12,6 +12,9 @@ from backend.db.models import (
     DocumentStatus,
 )
 from backend.repositories.document_chunk_repository import ChunkRecord
+from backend.repositories.document_lifecycle_repository import (
+    enqueue_generation_cleanup_job,
+)
 
 
 def create_staging_generation(
@@ -443,13 +446,13 @@ def cleanup_failed_generation_artifacts(
     document_id: int,
     organization_id: int,
     attempt_id: str,
-    vector_repository,
+    _vector_repository,
 ) -> bool:
-    """Idempotently clean artifacts for a failed, non-active candidate.
+    """Queue durable cleanup for a failed, inactive candidate generation.
 
-    The current processing owner and lease are required. Vector deletion is
-    generation/document/tenant scoped and is verified by an exact count before
-    SQL chunks are removed. Caller owns SQL commit/rollback.
+    External deletion is intentionally delegated to the lifecycle reconciler.
+    A one-shot Qdrant delete/count here could race an already-issued upsert.
+    Caller owns SQL commit/rollback.
     """
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     document = (
@@ -475,7 +478,10 @@ def cleanup_failed_generation_artifacts(
             DocumentProcessingGeneration.document_id == document_id,
             DocumentProcessingGeneration.organization_id == organization_id,
             DocumentProcessingGeneration.attempt_id == attempt_id,
-            DocumentProcessingGeneration.status == "failed",
+            # A retry after the cleanup job has already moved the generation
+            # to "cleaning" must remain idempotent. The durable job lookup
+            # below returns the existing pending/processing/completed job.
+            DocumentProcessingGeneration.status.in_(("failed", "cleaning")),
         )
         .with_for_update()
         .first()
@@ -483,43 +489,22 @@ def cleanup_failed_generation_artifacts(
     if generation is None:
         return False
 
-    try:
-        vector_repository.delete_generation_chunks(
-            generation_id=generation_id,
-            document_id=document_id,
-            organization_id=organization_id,
-        )
-        remaining_vectors = vector_repository.count_generation_chunks(
-            generation_id=generation_id,
-            document_id=document_id,
-            organization_id=organization_id,
-        )
-    except Exception:
-        return False
-    if remaining_vectors != 0:
-        return False
-
-    (
-        db.query(DocumentGenerationChunk)
-        .filter(
-            DocumentGenerationChunk.generation_id == generation_id,
-            DocumentGenerationChunk.document_id == document_id,
-            DocumentGenerationChunk.organization_id == organization_id,
-        )
-        .delete(synchronize_session=False)
+    enqueue_generation_cleanup_job(
+        db, generation_id, document_id, organization_id
     )
     db.flush()
     return True
+
 
 def list_abandoned_generation_cleanup_candidates(
     db: Session,
     limit: int = 100,
 ) -> list[DocumentProcessingGeneration]:
-    """List inactive abandoned generations for a future cleanup reconciler.
+    """List inactive abandoned, failed, or retired generations for cleanup.
 
-    This is discovery only: it does not lock rows, delete artifacts, or
-    claim cleanup ownership. A cleanup worker must introduce a durable claim
-    and stale-worker write fencing before performing external deletion.
+    This is a read-only discovery helper for the durable lifecycle reconciler.
+    Deleted documents are covered by independent tombstone jobs because their
+    generation rows no longer exist after SQL cascades.
     """
     if limit <= 0:
         return []
@@ -531,7 +516,7 @@ def list_abandoned_generation_cleanup_candidates(
             Document.id == DocumentProcessingGeneration.document_id,
         )
         .filter(
-            DocumentProcessingGeneration.status == "abandoned",
+            DocumentProcessingGeneration.status.in_(("abandoned", "failed", "retired")),
             # Enforce tenant consistency across the joined document and generation.
             Document.organization_id
             == DocumentProcessingGeneration.organization_id,

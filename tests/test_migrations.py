@@ -144,6 +144,55 @@ def test_migration_upgrade_creates_users_table(
     } == {"email"}
 
     assert "document_chunks" in inspector.get_table_names()
+    assert "document_generation_write_intents" in inspector.get_table_names()
+    assert "document_cleanup_jobs" in inspector.get_table_names()
+
+    write_intent_columns = {
+        column["name"]
+        for column in inspector.get_columns("document_generation_write_intents")
+    }
+    assert write_intent_columns == {
+        "id",
+        "generation_id",
+        "document_id",
+        "organization_id",
+        "attempt_id",
+        "status",
+        "expires_at",
+        "created_at",
+        "completed_at",
+    }
+
+    cleanup_job_columns = {
+        column["name"]
+        for column in inspector.get_columns("document_cleanup_jobs")
+    }
+    assert cleanup_job_columns == {
+        "id",
+        "job_type",
+        "generation_id",
+        "generation_ids",
+        "document_id",
+        "organization_id",
+        "storage_key",
+        "status",
+        "attempts",
+        "next_attempt_at",
+        "lease_token",
+        "lease_expires_at",
+        "last_error",
+        "created_at",
+        "updated_at",
+    }
+    # These records must survive deletion of their document/generation rows.
+    assert inspector.get_foreign_keys("document_generation_write_intents") == []
+    assert inspector.get_foreign_keys("document_cleanup_jobs") == []
+    cleanup_indexes = {
+        index["name"]
+        for index in inspector.get_indexes("document_cleanup_jobs")
+    }
+    assert "uq_document_cleanup_generation_scope" in cleanup_indexes
+    assert "uq_document_cleanup_document_tombstone" in cleanup_indexes
 
     chunk_columns = {
         column["name"]

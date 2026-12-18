@@ -8,6 +8,7 @@ from qdrant_client import QdrantClient
 from backend.core.config import settings
 from backend.db.models import (
     Document,
+    DocumentCleanupJob,
     DocumentGenerationChunk,
     DocumentProcessingGeneration,
     DocumentStatus,
@@ -186,7 +187,7 @@ def test_delete_requires_authentication(client):
     assert response.status_code == 401
 
 
-def test_delete_purges_vectors_before_removing_document_row(
+def test_delete_persists_tombstone_before_purging_vectors(
     client,
     db,
     session_factory,
@@ -248,6 +249,7 @@ def test_delete_purges_vectors_before_removing_document_row(
             session.close()
 
     qdrant = Mock()
+    qdrant.count_document_chunks.return_value = 0
     qdrant.delete_document_chunks.side_effect = probe
 
     app.dependency_overrides[get_qdrant_repository] = (
@@ -270,7 +272,8 @@ def test_delete_purges_vectors_before_removing_document_row(
         organization_id=organization_id,
     )
 
-    assert row_present_at_purge_time == [True]
+    # Logical deletion commits with the durable tombstone before external purge.
+    assert row_present_at_purge_time == [False]
 
     db.expire_all()
 
@@ -299,6 +302,7 @@ def test_delete_succeeds_when_storage_cleanup_fails(
     document = upload_document(client, token, organization_id, "cleanup-fail.pdf")
 
     qdrant = Mock()
+    qdrant.count_document_chunks.return_value = 0
     app.dependency_overrides[get_qdrant_repository] = lambda: qdrant
 
     def fail_file_cleanup(self, storage_key):
@@ -321,7 +325,7 @@ def test_delete_succeeds_when_storage_cleanup_fails(
 
 
 
-def test_delete_fails_when_vectors_cannot_be_purged(
+def test_delete_is_logical_when_vector_cleanup_must_be_retried(
     client,
     db,
     tmp_path,
@@ -368,25 +372,31 @@ def test_delete_fails_when_vectors_cannot_be_purged(
         },
     )
 
-    assert response.status_code == 503
-    assert response.json() == {
-        "detail": "Document vectors could not be purged"
-    }
+    # SQL deletion and its tombstone are durable even when Qdrant is down.
+    # Physical cleanup is retried asynchronously; the API reports logical
+    # deletion rather than restoring a document whose deletion was requested.
+    assert response.status_code == 204
 
     db.expire_all()
-
-    row = (
+    assert (
         db.query(Document)
         .filter(Document.id == document["id"])
         .first()
+        is None
     )
-
-    assert row is not None
-
-    assert Path(
-        tmp_path,
-        row.storage_key,
-    ).exists()
+    cleanup_job = (
+        db.query(DocumentCleanupJob)
+        .filter(
+            DocumentCleanupJob.job_type == "document",
+            DocumentCleanupJob.document_id == document["id"],
+            DocumentCleanupJob.organization_id == organization_id,
+        )
+        .one()
+    )
+    assert cleanup_job.status == "pending"
+    assert cleanup_job.attempts == 1
+    assert cleanup_job.last_error is not None
+    assert Path(tmp_path, cleanup_job.storage_key).exists()
 
 
 def test_member_cannot_delete_document_and_nothing_is_purged(

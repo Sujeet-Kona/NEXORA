@@ -22,7 +22,7 @@
     </div>
     <div class="auth-panel">
       <div class="auth-mobile-brand brand"><span class="brand-mark">N</span><span>NEXORA</span></div>
-      <div class="auth-box"><div class="eyebrow">WELCOME TO YOUR WORKSPACE</div><h2 id="auth-title">Sign in</h2><p class="muted" id="auth-subtitle">Continue to your private knowledge base.</p>
+      <div class="auth-box"><div class="eyebrow">WELCOME TO YOUR WORKSPACE</div><h2 id="auth-title">Sign in</h2><p class="muted" id="auth-subtitle">Continue to your your knowledge workspace.</p>
         <form id="auth-form" class="stack">
           <label id="name-wrap" class="field hidden">Full name<input id="full-name" autocomplete="name" maxlength="255"></label>
           <label class="field">Email address<input id="email" type="email" autocomplete="email" required></label>
@@ -49,7 +49,7 @@
     </aside>
 
     <main class="main">
-      <header class="topbar"><div><span class="breadcrumb">NEXORA</span><span class="crumb-sep">/</span><span id="page-name">Ask NEXORA</span></div><div class="top-actions"><span class="secure-label"><span class="status-dot"></span> PRIVATE SESSION</span><button class="icon-btn" id="refresh" title="Refresh workspace">↻</button></div></header>
+      <header class="topbar"><div><span class="breadcrumb">NEXORA</span><span class="crumb-sep">/</span><span id="page-name">Ask NEXORA</span></div><div class="top-actions"><span class="secure-label"><span class="status-dot"></span> AUTHENTICATED SESSION</span><button class="icon-btn" id="refresh" title="Refresh workspace">↻</button></div></header>
       <section id="chat-view" class="view">
         <div class="chat-heading"><div class="eyebrow"><span class="pulse"></span> GROUNDED INTELLIGENCE</div><h1>Good questions lead<br>to <em>clear answers.</em></h1><p>Ask across your documents. Every supported answer comes with sources you can inspect.</p></div>
         <div class="chat-layout">
@@ -68,10 +68,15 @@
         <div class="library-toolbar"><div><strong>All documents</strong><span id="doc-subtitle">Files in this workspace</span></div><button class="btn ghost" id="reload-docs">↻ Refresh</button></div>
         <div id="document-list" class="document-list"><div class="empty-state">Select a workspace to view its documents.</div></div>
       </section>
-      <footer class="main-footer"><span>NEXORA <span class="footer-dot">·</span> EVIDENCE FIRST</span><span>BUILT FOR PRIVATE KNOWLEDGE</span></footer>
+      <footer class="main-footer"><span>NEXORA <span class="footer-dot">·</span> EVIDENCE FIRST</span><span>BUILT FOR EVIDENCE-GROUNDED WORK</span></footer>
     </main>
   </div>
   <div id="toast" class="toast" role="status"></div>
+  <dialog id="source-dialog" class="modal source-modal">
+    <div class="modal-head"><div><div class="eyebrow">CITED SOURCE PASSAGE</div><h2 id="source-heading">Source</h2></div><button class="icon-btn" id="source-close" type="button" aria-label="Close source">×</button></div>
+    <p id="source-details" class="muted"></p>
+    <pre id="source-content" class="source-content"></pre>
+  </dialog>
   <dialog id="org-dialog" class="modal"><form method="dialog" id="org-form"><div class="modal-head"><div><div class="eyebrow">NEW WORKSPACE</div><h2>Create a space</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div><p class="muted">Create an organization to keep documents and retrieval scoped together.</p><label class="field">Workspace name<input id="org-name" maxlength="255" required placeholder="e.g. Research team"></label><div class="modal-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn primary" id="create-org" type="submit">Create workspace ↗</button></div></form></dialog>
   <script src="/static/app.js" defer></script>
 </body></html>

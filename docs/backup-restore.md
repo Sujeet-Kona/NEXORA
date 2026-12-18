@@ -4,7 +4,7 @@ This procedure covers the single-host production Compose deployment: PostgreSQL 
 
 ## Consistency model
 
-The backup script stops the API with a 300-second graceful-shutdown allowance, then captures PostgreSQL, the configured Qdrant collection and `/app/storage`. This creates a maintenance window: queries and uploads are unavailable while the backup runs. Do not run external writers against PostgreSQL or Qdrant during the operation. The script attempts to restart the API on success or failure. If shutdown times out, inspect worker state and logs before treating the backup as consistent.
+The backup script stops the API with a 300-second graceful-shutdown allowance, then captures PostgreSQL, the configured Qdrant collection (if it exists) and `/app/storage`. If the collection is absent, the manifest records that state and the encrypted snapshot artifact is an empty marker; this is valid for a fresh installation with no indexed documents. This creates a maintenance window: queries and uploads are unavailable while the backup runs. Do not run external writers against PostgreSQL or Qdrant during the operation. The script attempts to restart the API on success or failure. If shutdown times out, inspect worker state and logs before treating the backup as consistent.
 
 ## Encryption and prerequisites
 
@@ -36,7 +36,7 @@ export NEXORA_RESTORE_PROJECT=nexora-restore-drill
 ./scripts/restore-prod.sh /secure/backups/nexora-YYYYMMDDTHHMMSSZ
 ```
 
-The script verifies encrypted-artifact checksums, decrypts into a private temporary directory, starts isolated PostgreSQL/Qdrant services, restores the database, files and Qdrant collection snapshot, starts the API and checks `/readyz`. It intentionally leaves the isolated stack running for inspection.
+The script verifies encrypted-artifact checksums, decrypts into a private temporary directory, starts isolated PostgreSQL/Qdrant services, restores the database and files, then restores the Qdrant snapshot only when the manifest says the collection existed. A backup that records no collection safely skips snapshot upload. It then starts the API and checks `/readyz`. It intentionally leaves the isolated stack running for inspection.
 
 After readiness, complete the application-level drill manually:
 

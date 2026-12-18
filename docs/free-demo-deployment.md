@@ -52,8 +52,10 @@ For each answer, the user's question and retrieved document passages are sent
 to OpenRouter as the LLM request context. This is external data processing,
 not private/local inference; use only public or synthetic demo documents unless
 the provider's data-handling terms are suitable. BGE-M3 embeddings and the
-cross-encoder reranker continue to run locally, so allocate the full free A1
-memory budget to this one host and expect CPU-bound inference latency.
+cross-encoder reranker continue to run locally. Their Hugging Face cache is
+persisted in a dedicated Docker volume so container recreation does not force
+repeated model downloads. Allocate the full free A1 memory budget to this one
+host and expect CPU-bound inference latency.
 
 ## Free-tier guardrails
 
@@ -201,6 +203,8 @@ A successful container start is not the deployment sign-off. On the actual VM:
 ## Known limits
 
 - One VM, one API replica, one PostgreSQL instance, and one Qdrant node.
+- The Hugging Face model cache is persistent but is a redownloadable cache,
+  not a backup of source data.
 - Local document storage is persistent only because the Compose named volume
   lives on the VM's block volume. Losing the VM/volume without a backup loses
   uploaded documents.

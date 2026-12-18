@@ -108,7 +108,9 @@ starting:
 
 ```bash
 docker compose --env-file /secure/path/prod.env \
-  -f docker-compose.prod.yml config | grep -E 'JWT_SECRET_KEY|OLLAMA_BASE_URL'
+  -f docker-compose.prod.yml config -q
+# Inspect non-secret routing configuration separately; never print resolved secrets.
+grep '^OLLAMA_BASE_URL=' /secure/path/prod.env
 ```
 
 ## Start the production stack

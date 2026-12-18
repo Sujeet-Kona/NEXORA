@@ -83,16 +83,30 @@ collection=os.environ["QDRANT_COLLECTION"]
 if manifest.get("qdrant_collection") != collection: raise RuntimeError("Restore QDRANT_COLLECTION does not match the backup manifest")
 headers={"api-key":os.environ["QDRANT_API_KEY"]} if os.environ.get("QDRANT_API_KEY") else {}
 snapshot=Path("/restore/qdrant.snapshot")
-digest=hashlib.sha256()
-with snapshot.open("rb") as stream:
-    for chunk in iter(lambda: stream.read(1024 * 1024), b""): digest.update(chunk)
-checksum=digest.hexdigest()
-url=f"{base}/collections/{quote(collection,safe='')}/snapshots/upload?priority=snapshot"
-with httpx.Client(timeout=httpx.Timeout(600.0,connect=10.0),headers=headers) as client:
-    with snapshot.open("rb") as stream: response=client.post(url,files={"snapshot":(snapshot.name,stream,"application/octet-stream")})
-    response.raise_for_status()
-    client.get(f"{base}/collections/{quote(collection,safe='')}").raise_for_status()
-print(f"Qdrant snapshot restored; SHA-256={checksum}")
+collection_present=manifest.get("qdrant_collection_present")
+if not isinstance(collection_present,bool):
+    # Backward compatibility for format_version=1 backups created before this flag.
+    if "qdrant_collection_present" not in manifest and manifest.get("qdrant_snapshot_name"):
+        collection_present=True
+    else:
+        raise RuntimeError("Backup manifest has no valid Qdrant collection-presence flag")
+if not collection_present:
+    if snapshot.stat().st_size != 0:
+        raise RuntimeError("Backup marks Qdrant collection absent but snapshot artifact is not empty")
+    print("Backup contains no Qdrant collection; skipping snapshot restore.")
+else:
+    if snapshot.stat().st_size == 0 or not manifest.get("qdrant_snapshot_name"):
+        raise RuntimeError("Backup marks Qdrant collection present but its snapshot is missing")
+    digest=hashlib.sha256()
+    with snapshot.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""): digest.update(chunk)
+    checksum=digest.hexdigest()
+    url=f"{base}/collections/{quote(collection,safe='')}/snapshots/upload?priority=snapshot"
+    with httpx.Client(timeout=httpx.Timeout(600.0,connect=10.0),headers=headers) as client:
+        with snapshot.open("rb") as stream: response=client.post(url,files={"snapshot":(snapshot.name,stream,"application/octet-stream")})
+        response.raise_for_status()
+        client.get(f"{base}/collections/{quote(collection,safe='')}").raise_for_status()
+    print(f"Qdrant snapshot restored; SHA-256={checksum}")
 PY
 
 compose up -d api

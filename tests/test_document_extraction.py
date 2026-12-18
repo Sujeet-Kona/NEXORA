@@ -7,6 +7,7 @@ import pytest
 
 from backend.core.exceptions import DocumentExtractionError
 from backend.services.document_extraction import (
+    ExtractedPage,
     _sanitize_extracted_text,
     extract_docx_document,
     extract_document,
@@ -449,4 +450,35 @@ def test_pdf_page_limit_is_checked_before_page_iteration(monkeypatch):
     )
 
     with pytest.raises(DocumentExtractionError, match="page limit"):
+        extract_pdf_document(b"%PDF-test")
+
+
+def test_pdf_extracted_text_limit_stops_page_accumulation(monkeypatch):
+    class OnePagePdf:
+        metadata = {}
+        is_encrypted = False
+        page_count = 1
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def __iter__(self):
+            return iter([object()])
+
+    monkeypatch.setattr(
+        "backend.services.document_extraction.pymupdf.open",
+        lambda **_kwargs: OnePagePdf(),
+    )
+    monkeypatch.setattr(
+        "backend.services.document_extraction._extract_pdf_page_content",
+        lambda _page, page_number: ExtractedPage(
+            page_number=page_number,
+            text="x" * 1_000_001,
+        ),
+    )
+
+    with pytest.raises(DocumentExtractionError, match="maximum allowed size"):
         extract_pdf_document(b"%PDF-test")

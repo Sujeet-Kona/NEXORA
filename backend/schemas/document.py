@@ -40,3 +40,12 @@ class DocumentResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class DocumentChunkPreviewResponse(BaseModel):
+    id: int
+    document_id: int
+    chunk_index: int
+    page_start: int | None
+    page_end: int | None
+    text: str

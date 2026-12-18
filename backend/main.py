@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from backend.api.v1.router import router as api_router
 from backend.core.config import settings
@@ -161,6 +162,40 @@ register_exception_handlers(app)
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+@app.get("/readyz")
+def readiness_check():
+    checks = {}
+
+    try:
+        session_factory_provider = app.dependency_overrides.get(
+            get_session_factory,
+            get_session_factory,
+        )
+        with session_factory_provider()() as db:
+            db.execute(text("SELECT 1"))
+        checks["postgres"] = "ok"
+    except Exception:
+        logger.exception("Readiness PostgreSQL check failed")
+        checks["postgres"] = "unavailable"
+
+    try:
+        get_qdrant_repository().client.get_collections()
+        checks["qdrant"] = "ok"
+    except Exception:
+        logger.exception("Readiness Qdrant check failed")
+        checks["qdrant"] = "unavailable"
+
+    if any(status != "ok" for status in checks.values()):
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "checks": checks},
+        )
+
+    return {"status": "ready", "checks": checks}
+
+
 
 
 app.include_router(api_router)

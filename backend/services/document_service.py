@@ -263,7 +263,35 @@ def upload_document_service(
     except Exception as exc:
         db.rollback()
         if storage_key:
-            storage.delete(storage_key)
+            try:
+                storage.delete(storage_key)
+            except Exception:
+                # The initial-upload path must be just as crash-safe as
+                # version replacement: retain a durable retry if rollback
+                # cleanup cannot remove the newly written file.
+                db.rollback()
+                try:
+                    orphan_job_id = enqueue_storage_cleanup_job(
+                        db,
+                        document.id,
+                        document.organization_id,
+                        storage_key,
+                    )
+                    db.commit()
+                    logger.warning(
+                        "Unreferenced initial-upload file queued for cleanup",
+                        extra={
+                            "document_id": document.id,
+                            "cleanup_job_id": orphan_job_id,
+                        },
+                        exc_info=True,
+                    )
+                except Exception:
+                    db.rollback()
+                    logger.exception(
+                        "Could not persist cleanup for an unreferenced initial upload",
+                        extra={"document_id": document.id},
+                    )
         raise DocumentUploadFailedError("Document upload failed") from exc
 
 

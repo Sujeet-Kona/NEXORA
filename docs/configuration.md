@@ -111,6 +111,28 @@ All retrieval `*_TOP_K` values must be at least 1. Invalid values fail at startu
 | `OPENAI_TIMEOUT` | `120` | Request timeout in seconds. |
 | `OPENAI_MAX_TOKENS` | `512` | Maximum generated tokens. |
 
+#### OpenRouter free inference example
+
+The existing OpenAI-compatible client can use OpenRouter without a provider-specific
+code path. For a low-volume demo, configure:
+
+```dotenv
+LLM_PROVIDER=openai
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_MODEL=openrouter/free
+OPENAI_API_KEY=<your OpenRouter API key>
+OPENAI_MAX_TOKENS=512
+```
+
+The `openrouter/free` router selects from currently available free models, so
+the model can vary between requests. Free inference is rate-limited (currently
+50 requests/day for accounts that have not purchased credits); limits and model
+availability can change. It is suitable for a portfolio demo, not a production
+availability commitment. Requests send retrieved document context to a
+third-party inference provider: use public/demo documents only unless the
+provider's data-handling terms are acceptable for the material.
+
+
 ## Production fail-fast rules
 
 When `ENVIRONMENT=production`, startup rejects unsafe configuration:

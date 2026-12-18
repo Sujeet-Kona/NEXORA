@@ -89,7 +89,7 @@ jobs:
           set -eu
           env_file="$(mktemp)"
           cleanup() {
-            docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml down -v --remove-orphans >/dev/null 2>&1 || true
+            env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml down -v --remove-orphans >/dev/null 2>&1 || true
             rm -f "$env_file"
           }
           trap cleanup EXIT
@@ -106,7 +106,7 @@ jobs:
           OLLAMA_MODEL=qwen3:8b
           EOF
 
-          docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml up -d --build
+          env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml up -d --build
 
           for attempt in $(seq 1 90); do
             if curl --fail --silent http://127.0.0.1:18000/health >/dev/null; then
@@ -115,15 +115,15 @@ jobs:
             fi
             if [ "$attempt" -eq 90 ]; then
               echo "Production Compose API did not become healthy"
-              docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml ps
-              docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml logs --no-color api
+              env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml ps
+              env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml logs --no-color api
               exit 1
             fi
             sleep 2
           done
 
-          docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml exec -T api alembic current
-          docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml ps
+          env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml exec -T api alembic current
+          env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml ps
 
       - name: Apply database migrations
         run: alembic upgrade head

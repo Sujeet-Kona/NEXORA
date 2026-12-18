@@ -29,19 +29,25 @@ availability, throughput, or scale that has not been measured.
 
 ### Automated test and CI baseline
 
-The latest exact-head CI verification for the durable document-lifecycle and
+The latest PR CI verification for the durable document-lifecycle and
 deployment-readiness changes completed successfully:
 
-- **706 tests passed**, with no failures, errors, or skips, in 153.22 seconds.
-- Tested PR head:
-  `f48ec5cc5d4e9504d0ba34a49ab5291d17578151` (PR #28).
-- GitHub Actions run [50222620620](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50222620620)
-  (run #540) passed Qdrant service readiness, production Compose configuration
-  validation, PostgreSQL migrations, `pip-audit`, backend byte-compilation,
-  and the full pytest suite. The `pytest-results` artifact uploaded successfully.
-- The CI pipeline validates Compose configuration and exercises PostgreSQL +
-  real-Qdrant integration tests; it does **not** build the production Docker
-  image or boot the full production Compose stack.
+- **706 tests passed**, with no failures, errors, or skips, in 142.99 seconds.
+- GitHub Actions run [50326702331](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50326702331)
+  (run #543) tested PR #28's merge commit
+  `30afdd01da59353f01356384f09dae267595d412`, which includes PR head
+  `2dba7162341b7bef5be23215fe349deedc0bc103`.
+- Run #543 built the production API image and booted the isolated production
+  Compose stack. PostgreSQL and Qdrant became healthy, the API `/health`
+  endpoint passed, and in-container Alembic reported
+  `a4b5c6d7e8f9 (head)`.
+- The run also passed Qdrant service readiness, production Compose
+  configuration validation, PostgreSQL migrations, `pip-audit`
+  (`No known vulnerabilities found`), backend byte-compilation, and the
+  full pytest suite. The `pytest-results` artifact uploaded successfully.
+- The PostgreSQL + real-Qdrant integration tests exercised generation
+  upsert/query/delete/count operations, including the delayed-upsert lifecycle
+  regression coverage.
 
 Additional local integration verification on **2026-11-07** used PostgreSQL 17
 and Qdrant 1.19.1 with the integration services running:
@@ -185,7 +191,7 @@ Before using NEXORA for real external traffic, the deployment should provide:
 8. Load testing at expected concurrency and documented capacity limits.
 9. Production-grade model serving or a managed LLM provider.
 10. Secret management outside the repository.
-11. Verify the production image build and isolated Compose stack on the target host; CI Compose syntax validation is not a substitute for a live Docker smoke test.
+11. Repeat the Docker image build and isolated Compose smoke test on the actual target host; CI proves the repository stack boots in a clean runner, not that the target host's networking, storage, model endpoint, or reverse proxy is configured correctly.
 
 These are deployment requirements, not reasons to add unnecessary infrastructure
 to the student project itself.

@@ -66,6 +66,7 @@ All under `/api/v1/organizations/{id}/documents`.
 | POST | `/documents/{doc_id}/versions` | org admin/owner | multipart file | `201` `DocumentResponse` (purges old vectors/chunks, bumps version, reprocesses) |
 | GET | `/documents` | org member | — | `200` list (paginated) |
 | GET | `/documents/{doc_id}` | org member | — | `200` `DocumentResponse` |
+| GET | `/documents/{doc_id}/chunks/{chunk_id}` | org member | — | `200` active tenant-scoped source passage |
 | PATCH | `/documents/{doc_id}` | org admin/owner | `{ status }` | `200` `DocumentResponse` (lifecycle guard) |
 | DELETE | `/documents/{doc_id}` | org admin/owner | — | `204` (purges vectors + stored file) |
 

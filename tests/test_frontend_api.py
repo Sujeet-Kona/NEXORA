@@ -80,6 +80,8 @@ def test_frontend_is_served_without_shadowing_api_docs(client):
     assert "NEXORA" in page.text
     assert stylesheet.status_code == 200
     assert "prefers-reduced-motion" in stylesheet.text
+    assert ".org-picker{display:flex;grid-area:picker" in stylesheet.text
+    assert ".new-org{display:block;grid-area:create" in stylesheet.text
     assert script.status_code == 200
     assert "textContent" in script.text
     assert docs.status_code == 200

@@ -258,23 +258,16 @@ and on pull requests:
 
 ## Recommended production architecture
 
-Keep NEXORA a **modular monolith**. A reasonable production topology:
+Keep NEXORA a **single-host modular monolith** for the current zero-cost demo:
 
-- **1..N stateless API replicas** behind a load balancer / reverse proxy
-  (TLS terminated at the proxy). Each replica lazily builds its own embedding /
-  Qdrant / LLM singletons, so horizontal scaling is safe.
-- **Managed or self-hosted PostgreSQL 17** with backups and a tested restore.
-- **Qdrant** (self-hosted or Qdrant Cloud with `QDRANT_API_KEY`), persistent
-  volume.
-- **Ollama** (or an OpenAI-compatible gateway) on a GPU host; set
-  `OLLAMA_BASE_URL` accordingly.
-- **Object storage** for uploads if you scale beyond a single shared volume
-  (only `local` storage is implemented today; a shared/persistent volume is
-  required for multi-replica).
+- One API service/worker behind the host Caddy reverse proxy.
+- PostgreSQL 17 and Qdrant 1.19.1 on the private Compose network with named persistent volumes.
+- Local document storage on the persistent API storage volume.
+- OpenRouter free-router inference or an explicitly configured local Ollama endpoint.
+- Encrypted backups copied off the VM, with an isolated restore drill.
 
-Caveats to resolve before real production traffic (see
-[deployment-readiness.md](deployment-readiness.md)): the login throttle is
-per-process (not shared across replicas), uploads use local disk storage, and
-CI's `pip-audit` check covers the pinned `requirements.txt` dependencies only;
-it does not scan the base image, operating-system packages, or the full deployed
-runtime environment.
+Do **not** scale this deployment to multiple API replicas yet. Login/upload/RAG throttles are process-local, document processing runs in the API process, and local document storage is not a shared object store. A multi-replica design requires a shared rate limiter, shared durable storage, and a separately operated worker/queue architecture with tested concurrency semantics.
+
+The current Compose file publishes only the API port, loopback-bound by default. Caddy is configured on the host using `deploy/Caddyfile`; only TCP 80/443 should be public, with SSH restricted to the operator's source IP. PostgreSQL and Qdrant must remain unpublished.
+
+Caveats before real production traffic: the backup/restore scripts are present but no restore drill is claimed; target-VM model performance, browser E2E, external-provider quota behavior and public deployment are not verified. CI's `pip-audit` covers pinned Python requirements, not the base image, OS packages or the entire deployed runtime.

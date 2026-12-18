@@ -1,6 +1,7 @@
 # Deployment Readiness
 
-**Assessment date:** 2026-12-18  
+**Assessment date:** 2026-12-18
+**Branch under review:** `feat/frontend-production-integration`  
 **Scope:** current NEXORA codebase after final hardening, gap closure, evaluation
 updates, and documentation cleanup.
 
@@ -29,13 +30,12 @@ availability, throughput, or scale that has not been measured.
 
 ### Automated test and CI baseline
 
-The latest PR CI verification for the integrated frontend and
-deployment-readiness branch completed successfully:
+The latest recorded PR CI verification **before the post-CI hardening commits** completed successfully:
 
-- **721 tests passed** in 107.22 seconds, with no reported failures.
-- GitHub Actions run [50354126097](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50354126097)
-  (run #592) tested PR #30 head
-  `22f9fef384dac3dd523f94db6aadd6f298514c51`.
+- **721 tests passed** in 116.35 seconds, with no reported failures.
+- GitHub Actions run [50356896607](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50356896607)
+  (run #594) tested PR #30 head
+  `fd990ca02f9fe89efde8c479bec29bece0dfdc36`.
 - The run built the production API image on a native ARM64 runner.
 - The isolated production Compose stack booted successfully. PostgreSQL and
   Qdrant became ready; API liveness and dependency readiness passed; packaged
@@ -47,6 +47,10 @@ deployment-readiness branch completed successfully:
   environment. It does not verify a real OCI VM, DNS/TLS, external LLM quota,
   ARM64 model inference performance, backups/restores, or browser-driven
   end-to-end user journeys.
+
+### Changes after the last verified CI run
+
+The integration branch subsequently added project-scoped Compose containers, browser-visible upload progress, an encrypted backup script, an isolated restore script, a host Caddyfile, and static/shell-parse regression tests. These changes are present in the branch but are **not covered by run #594**. Do not treat the historical 721-test result as verification of the newer branch head until a new CI run completes. The backup/restore scripts have not been executed against a real Compose deployment, and no recovery drill is claimed.
 
 
 ### Live retrieval evaluation
@@ -172,9 +176,9 @@ not substituted for the current retrieval benchmark.
 Before using NEXORA for real external traffic, the deployment should provide:
 
 1. `ENVIRONMENT=production` with a fresh strong `JWT_SECRET_KEY` supplied via an explicit production env file (never reuse the development `.env`).
-2. Secure PostgreSQL credentials and backups with a tested restore procedure.
+2. Secure PostgreSQL credentials, create encrypted backups, copy them off-host, and complete an isolated restore drill. Repository scripts now exist; the restore procedure remains unverified until executed.
 3. Persistent Qdrant storage and persistent document storage.
-4. TLS termination at a host reverse proxy; production Compose binds the API to `127.0.0.1` by default. Configure explicit CORS origins.
+4. TLS termination at the host Caddy reverse proxy (template: `deploy/Caddyfile`); production Compose binds the API to `127.0.0.1` by default. Configure DNS, firewall and explicit CORS origins.
 5. Shared rate limiting if multiple API replicas are deployed.
 6. Durable background-job infrastructure if ingestion volume requires it.
 7. Centralized logs/metrics/tracing and alerting.

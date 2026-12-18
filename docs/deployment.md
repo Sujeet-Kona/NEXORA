@@ -1,7 +1,7 @@
 # Deployment
 
 This document covers how NEXORA is packaged and deployed, and the **verification
-status** of each part as of 2026-11-07.
+status** of each part as of 2026-12-18.
 
 ## Packaging artifacts
 
@@ -44,10 +44,11 @@ status** of each part as of 2026-11-07.
 
 - **postgres** — `postgres:17`, healthcheck `pg_isready`, named volume
   `postgres_storage`. Not published to the host.
-- **qdrant** — `qdrant/qdrant:v1.19.1`, named volume `qdrant_storage`. Not
-  published to the host.
+- **qdrant** — `qdrant/qdrant:v1.19.1`, named volume `qdrant_storage`,
+  `/readyz` healthcheck. Not published to the host. The API waits for Qdrant
+  readiness before startup recovery touches the vector store.
 - **api** — `build: .`, image `nexora-api:latest`, `depends_on` postgres
-  (`service_healthy`) and qdrant (`service_started`), `restart: unless-stopped`,
+  (`service_healthy`) and qdrant (`service_healthy`), `restart: unless-stopped`,
   `extra_hosts: host.docker.internal:host-gateway`, ports
   `${API_PORT:-8000}:8000`, named volume `api_storage`.
 
@@ -203,17 +204,19 @@ databases are affected.
 
 ## CI pipeline
 
-`.github/workflows/ci.yml` runs on push to `main` and on pull requests:
+`.github/workflows/ci.yml` runs on pushes to `main` and `nexora/final-hardening`,
+and on pull requests:
 
-- Service container: **`postgres:17` only** (no Qdrant, no Ollama — tests use
-  fakes/in-memory for those).
+- Service containers: **`postgres:17` and `qdrant/qdrant:v1.19.1`**. Qdrant
+  readiness is checked before the test suite; Ollama is not required by CI.
 - Env: `DATABASE_URL` and `TEST_DATABASE_URL` (name contains `test`), a
   CI-only insecure `JWT_SECRET_KEY`, `JWT_ALGORITHM=HS256`,
   `STORAGE_BACKEND=local`, `STORAGE_PATH=storage`. `ENVIRONMENT` is **not** set
   (so it defaults to development and prod fail-fast is not triggered).
-- Steps: checkout → setup-python 3.12 (pip cache) → install deps →
-  `alembic upgrade head` → `pip-audit -r requirements.txt` →
-  `python -m compileall -q backend` → `pytest -q`.
+- Steps: checkout → setup-python 3.12 (pip cache) → install deps → validate
+  production Compose syntax with throwaway credentials → `alembic upgrade head`
+  → `pip-audit -r requirements.txt` → `python -m compileall -q backend` →
+  `pytest -q` with JUnit report upload.
 
 ## Recommended production architecture
 

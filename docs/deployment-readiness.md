@@ -29,23 +29,19 @@ availability, throughput, or scale that has not been measured.
 
 ### Automated test and CI baseline
 
-The latest CI verification for the durable document-lifecycle and
+The latest exact-head CI verification for the durable document-lifecycle and
 deployment-readiness changes completed successfully:
 
-- **706 tests passed**, with no failures, errors, or skips, in 135.08 seconds.
-- Tested application-code revision:
-  `30e11fba494da93694d7ca86080f6fffce04081c` (PR #28).
-- GitHub Actions run [50220667724](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50220667724)
-  passed Qdrant service readiness, production Compose configuration validation,
-  PostgreSQL migrations, `pip-audit`, backend byte-compilation, and the full
-  pytest suite. The `pytest-results` artifact was uploaded.
-- The current PR head `b1eff4001af719f912b72f04ad703f7d2425dff7`
-  was validated by exact-head GitHub Actions run
-  [50221767166](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50221767166)
-  (run #539): **706 tests passed** in 108.77 seconds. Qdrant readiness,
-  production Compose configuration validation, PostgreSQL migrations,
-  `pip-audit`, backend byte-compilation, and pytest all passed; the pytest
-  artifact uploaded successfully.
+- **706 tests passed**, with no failures, errors, or skips, in 153.22 seconds.
+- Tested PR head:
+  `f48ec5cc5d4e9504d0ba34a49ab5291d17578151` (PR #28).
+- GitHub Actions run [50222620620](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50222620620)
+  (run #540) passed Qdrant service readiness, production Compose configuration
+  validation, PostgreSQL migrations, `pip-audit`, backend byte-compilation,
+  and the full pytest suite. The `pytest-results` artifact uploaded successfully.
+- The CI pipeline validates Compose configuration and exercises PostgreSQL +
+  real-Qdrant integration tests; it does **not** build the production Docker
+  image or boot the full production Compose stack.
 
 Additional local integration verification on **2026-11-07** used PostgreSQL 17
 and Qdrant 1.19.1 with the integration services running:

@@ -30,6 +30,7 @@ WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
 COPY backend ./backend
+COPY frontend ./frontend
 COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
 COPY docker-entrypoint.sh ./docker-entrypoint.sh

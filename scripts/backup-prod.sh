@@ -80,7 +80,7 @@ from pathlib import Path
 root=Path("/backup")
 qdrant=json.loads((root/"qdrant.json").read_text(encoding="utf-8"))
 artifacts=["postgres.dump.age","qdrant.snapshot.age","uploads.tar.gz.age"]
-manifest={"format_version":1,"created_at":datetime.now(timezone.utc).isoformat(),"application_commit":os.environ.get("NEXORA_GIT_COMMIT","unknown"),"postgres_image":"postgres:17","qdrant_image":"qdrant/qdrant:v1.19.1","qdrant_collection":qdrant["collection"],"qdrant_snapshot_name":qdrant["snapshot_name"],"artifacts":{name:{"size_bytes":(root/name).stat().st_size,"sha256":hashlib.sha256((root/name).read_bytes()).hexdigest()} for name in artifacts}}
+manifest={"format_version":1,"created_at":datetime.now(timezone.utc).isoformat(),"application_commit":os.environ.get("NEXORA_GIT_COMMIT","unknown"),"postgres_image":"postgres:17","qdrant_image":"qdrant/qdrant:v1.19.1","qdrant_collection":qdrant["collection"],"qdrant_snapshot_name":qdrant["snapshot_name"],"artifacts":{name:{"size_bytes":(root/name).stat().st_size,"sha256":(lambda p: hashlib.file_digest(p.open("rb"),"sha256").hexdigest())(root/name)} for name in artifacts}}
 (root/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
 PY
 (cd "$BACKUP_DIR" && sha256sum postgres.dump.age qdrant.snapshot.age uploads.tar.gz.age > SHA256SUMS)

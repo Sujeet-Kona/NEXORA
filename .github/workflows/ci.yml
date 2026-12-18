@@ -126,7 +126,8 @@ jobs:
           curl --fail --silent http://127.0.0.1:18000/ | grep -q "NEXORA"
           curl --fail --silent http://127.0.0.1:18000/static/styles.css | grep -q "prefers-reduced-motion"
           curl --fail --silent http://127.0.0.1:18000/static/app.js | grep -q "Open cited passage"
-          echo "Production Compose frontend smoke checks passed"
+          env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml exec -T api sh -c 'test -w "$HF_HOME"'
+          echo "Production Compose frontend and model-cache smoke checks passed"
 
           env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml exec -T api alembic current
           env -u JWT_SECRET_KEY docker compose -p nexora_ci --env-file "$env_file" -f docker-compose.prod.yml ps

@@ -43,6 +43,11 @@ def test_backup_and_restore_scripts_require_encryption_and_loopback_restore():
     assert "API_BIND_ADDRESS=127.0.0.1" in restore
     assert "snapshots/upload" in restore
     assert "hashlib.file_digest" in backup
+    assert "collection_response.status_code == 404" in backup
+    assert '"collection_present":False' in backup
+    assert '"qdrant_collection_present":qdrant["collection_present"]' in backup
     assert "Manifest SHA-256 mismatch" in restore
     assert "stream.read(1024 * 1024)" in restore
     assert "snapshot.read_bytes()" not in restore
+    assert 'if not collection_present:' in restore
+    assert "Backup marks Qdrant collection present but its snapshot is missing" in restore

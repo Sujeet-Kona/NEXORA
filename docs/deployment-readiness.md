@@ -29,20 +29,20 @@ availability, throughput, or scale that has not been measured.
 
 ### Automated test and CI baseline
 
-The final hardening/gap-closure baseline reached:
+The latest CI verification for the durable document-lifecycle and
+deployment-readiness changes completed successfully:
 
-- **Latest fully verified code revision:** 706 tests passed, 0 failures,
-  0 errors, and 0 skipped on PR #28 revision
-  `1ea67c20622a4b868bd734e07495efd03013c2a2` (2026-12-18).
-- CI also passed Qdrant service readiness, production Compose configuration
-  validation, PostgreSQL 17 migrations, `pip-audit`, and backend byte-compilation.
-- Test report artifact: `pytest-results` from
-  [GitHub Actions run 50219223122](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50219223122).
-- The branch subsequently received documentation-only updates to this
-  readiness assessment (`f4753bd9bda744c8c0d6fc2dea3a5f4209332c03` and
-  `a95d7f5ea0c248245c6bd6ea48ddb74e77d2e40e`). Those documentation commits
-  have not yet received their own CI run; the application code tested above
-  is unchanged.
+- **706 tests passed**, with no failures, errors, or skips, in 135.08 seconds.
+- Tested application-code revision:
+  `30e11fba494da93694d7ca86080f6fffce04081c` (PR #28).
+- GitHub Actions run [50220667724](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50220667724)
+  passed Qdrant service readiness, production Compose configuration validation,
+  PostgreSQL migrations, `pip-audit`, backend byte-compilation, and the full
+  pytest suite. The `pytest-results` artifact was uploaded.
+- The current PR head is `7d7095aa0c1f58fd166c6743a5e1086a5a1a73`.
+  Its only change after the tested revision is a documentation-only correction
+  in `docs/deployment.md`; no application code changed after the successful
+  run. The current head itself has not triggered a separate CI run.
 
 Additional local integration verification on **2026-11-07** used PostgreSQL 17
 and Qdrant 1.19.1 with the integration services running:
@@ -131,24 +131,29 @@ These are known architecture boundaries rather than hidden defects:
 
 ## 4. Reliability readiness
 
-The document lifecycle now includes explicit handling for:
+The document lifecycle includes explicit handling for:
 
-- `PENDING → PROCESSING → READY`
-- `PROCESSING → FAILED`
-- `FAILED → PENDING` retry
-- stale `PROCESSING → PENDING` recovery
-- serialized replacement/deletion operations using PostgreSQL row locks
-- processing lease refresh before external indexing
-- Qdrant mutation only after the corresponding document row is locked
+- `PENDING → PROCESSING → READY`, failure, retry, and stale-processing recovery.
+- PostgreSQL row-locking and attempt/lease ownership checks around document
+  replacement, deletion, and generation writes.
+- Durable Qdrant generation-write intents recorded before external upserts.
+- Durable cleanup jobs for retired/abandoned generations, legacy vectors,
+  superseded files, and document-deletion tombstones.
+- Retryable cleanup with leases/backoff, organization/document/generation
+  scoping, idempotent deletes, and protection for active generations.
+- Startup and periodic reconciliation of pending cleanup work.
 
-Normal retrieval exposes only chunks belonging to `READY` documents. This
-prevents a document that is stuck or recovering from becoming normally
-searchable through stale lifecycle state.
+Normal retrieval exposes only chunks belonging to the active generation of a
+`READY` document. Deletion commits a durable tombstone before physical cleanup;
+Qdrant and file deletion can therefore remain pending and be retried without
+making the deleted document available again.
 
-The system still does not pretend that PostgreSQL and Qdrant form a distributed
-transaction. A process failure during an external-index operation can leave
-operationally stale vectors; lifecycle state prevents those vectors from being
-used normally, and cleanup/reprocessing handles the document path.
+PostgreSQL and Qdrant are not a distributed transaction. The write-intent
+expiry uses the configured Qdrant request timeout plus a conservative grace
+period. This is an operational bound, not a mathematical guarantee against an
+arbitrarily delayed server-side write. The real-Qdrant delayed-upsert regression
+test runs in CI, but production behavior still depends on the configured
+timeouts, Qdrant availability, and reconciler execution.
 
 ## 5. Evaluation limitations
 

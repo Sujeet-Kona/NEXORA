@@ -129,9 +129,12 @@ These are known architecture boundaries rather than hidden defects:
   limiting if a global login limit is required.
 - Uploaded files use local filesystem storage. Multi-replica deployments need
   shared persistent storage or object storage.
-- Background ingestion uses FastAPI `BackgroundTasks`, not a durable queue.
-  Stale `PROCESSING` documents are recovered and can be retried, but a durable
-  queue would be preferable for large-scale production workloads.
+- Uploaded jobs are persisted as `PENDING` document rows and a bounded
+  database-polling dispatcher recovers expired leases and redispatches them
+  after process restart. Upload requests still use FastAPI `BackgroundTasks`
+  for immediate execution; the database poller is the recovery path, not an
+  external broker. Processing remains in the API process, so a separate worker
+  service/queue is still a future scaling option.
 - No universal production throughput or availability claim is made.
 
 ## 4. Reliability readiness

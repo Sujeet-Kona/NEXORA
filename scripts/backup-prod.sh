@@ -2,11 +2,11 @@
 set -Eeuo pipefail
 umask 077
 if [[ $# -ne 1 ]]; then echo "Usage: NEXORA_ENV_FILE=/secure/prod.env NEXORA_BACKUP_RECIPIENT=age1... $0 /secure/backup-dir" >&2; exit 2; fi
-ROOT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/docker-compose.prod.yml"
-ENV_FILE="\${NEXORA_ENV_FILE:-}"
-PROJECT="\${NEXORA_COMPOSE_PROJECT:-nexora}"
-RECIPIENT="\${NEXORA_BACKUP_RECIPIENT:-}"
+ENV_FILE="${NEXORA_ENV_FILE:-}"
+PROJECT="${NEXORA_COMPOSE_PROJECT:-nexora}"
+RECIPIENT="${NEXORA_BACKUP_RECIPIENT:-}"
 BACKUP_DIR="$1"
 [[ -n "$ENV_FILE" && -f "$ENV_FILE" ]] || { echo "NEXORA_ENV_FILE must point to the production Compose env file." >&2; exit 2; }
 [[ -n "$RECIPIENT" ]] || { echo "NEXORA_BACKUP_RECIPIENT (age recipient) is required." >&2; exit 2; }
@@ -30,7 +30,7 @@ test -s "$BACKUP_DIR/postgres.dump"
 
 echo "Creating and downloading Qdrant snapshot..."
 compose run --rm --no-deps -T --user 0:0 -v "$BACKUP_DIR:/backup" --entrypoint python api - <<'PY'
-import json, os
+import json, os, sys
 from pathlib import Path
 from urllib.parse import quote
 import httpx
@@ -49,6 +49,11 @@ with httpx.Client(timeout=httpx.Timeout(600.0,connect=10.0),headers=headers) as 
         with target.open("wb") as output:
             for chunk in response.iter_bytes(): output.write(chunk)
     if target.stat().st_size==0: raise RuntimeError("Downloaded Qdrant snapshot is empty")
+    try:
+        deleted=client.delete(f"{base}/collections/{quote(collection,safe='')}/snapshots/{quote(snapshot,safe='')}")
+        deleted.raise_for_status()
+    except httpx.HTTPError as exc:
+        print(f"Warning: could not remove temporary Qdrant snapshot: {type(exc).__name__}",file=sys.stderr)
     Path("/backup/qdrant.json").write_text(json.dumps({"collection":collection,"snapshot_name":snapshot,"size":target.stat().st_size},indent=2),encoding="utf-8")
 PY
 

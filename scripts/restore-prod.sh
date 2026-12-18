@@ -2,11 +2,11 @@
 set -Eeuo pipefail
 umask 077
 if [[ $# -ne 1 ]]; then echo "Usage: NEXORA_ENV_FILE=/secure/restore.env NEXORA_BACKUP_IDENTITY=/secure/age.key NEXORA_RESTORE_PROJECT=nexora-restore $0 /secure/backup-dir" >&2; exit 2; fi
-ROOT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/docker-compose.prod.yml"
-ENV_FILE="\${NEXORA_ENV_FILE:-}"
-PROJECT="\${NEXORA_RESTORE_PROJECT:-nexora-restore-$(date -u +%Y%m%d%H%M%S)}"
-IDENTITY="\${NEXORA_BACKUP_IDENTITY:-}"
+ENV_FILE="${NEXORA_ENV_FILE:-}"
+PROJECT="${NEXORA_RESTORE_PROJECT:-nexora-restore-$(date -u +%Y%m%d%H%M%S)}"
+IDENTITY="${NEXORA_BACKUP_IDENTITY:-}"
 BACKUP_DIR="$(cd "$1" && pwd)"
 [[ -n "$ENV_FILE" && -f "$ENV_FILE" ]] || { echo "NEXORA_ENV_FILE must point to a separate restore env file." >&2; exit 2; }
 [[ -n "$IDENTITY" && -f "$IDENTITY" ]] || { echo "NEXORA_BACKUP_IDENTITY must point to the age private identity file." >&2; exit 2; }
@@ -22,6 +22,7 @@ compose config -q
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 for artifact in postgres.dump qdrant.snapshot uploads.tar.gz; do age --decrypt --identity "$IDENTITY" --output "$TEMP_DIR/$artifact" "$BACKUP_DIR/$artifact.age"; done
+cp "$BACKUP_DIR/manifest.json" "$TEMP_DIR/manifest.json"
 
 echo "Starting isolated PostgreSQL and Qdrant..."
 compose up -d postgres qdrant
@@ -43,7 +44,7 @@ compose exec -T postgres sh -ec 'pg_restore --exit-on-error --no-owner --no-acl 
 
 echo "Restoring local files and Qdrant snapshot..."
 compose run --rm --no-deps -T --user 0:0 -v "$TEMP_DIR:/restore:ro" --entrypoint python api - <<'PY'
-import hashlib,os,pwd
+import hashlib,json,os,pwd
 from pathlib import Path
 import tarfile
 from urllib.parse import quote
@@ -57,8 +58,11 @@ with tarfile.open("/restore/uploads.tar.gz","r:gz") as archive:
     archive.extractall(storage,filter="data")
 app=pwd.getpwnam("app")
 for path in [storage,*storage.rglob("*")]: os.chown(path,app.pw_uid,app.pw_gid)
+manifest=json.loads(Path("/restore/manifest.json").read_text(encoding="utf-8"))
+if manifest.get("format_version") != 1: raise RuntimeError("Unsupported backup manifest version")
 base=os.environ["QDRANT_URL"].rstrip("/")
 collection=os.environ["QDRANT_COLLECTION"]
+if manifest.get("qdrant_collection") != collection: raise RuntimeError("Restore QDRANT_COLLECTION does not match the backup manifest")
 headers={"api-key":os.environ["QDRANT_API_KEY"]} if os.environ.get("QDRANT_API_KEY") else {}
 snapshot=Path("/restore/qdrant.snapshot")
 checksum=hashlib.sha256(snapshot.read_bytes()).hexdigest()
@@ -73,7 +77,7 @@ PY
 compose up -d api
 PORT_MAPPING="$(compose port api 8000)"
 case "$PORT_MAPPING" in 127.0.0.1:*|\[::1\]:*) ;; *) echo "Restore API port is not loopback-bound ($PORT_MAPPING)." >&2; exit 1 ;; esac
-PORT="\${PORT_MAPPING##*:}"
+PORT="${PORT_MAPPING##*:}"
 for attempt in $(seq 1 90); do
   if curl --fail --silent "http://127.0.0.1:$PORT/readyz" >/dev/null; then
     echo "Restore stack is ready at http://127.0.0.1:$PORT"

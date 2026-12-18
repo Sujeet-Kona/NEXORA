@@ -243,6 +243,43 @@ def test_cleanup_never_deletes_the_active_generation(db):
     assert db.get(DocumentCleanupJob, job_id).status == "pending"
 
 
+def test_generation_cleanup_fences_later_write_intents(db):
+    document, attempt_id, generation_id = _staging_generation(
+        db, "cleanup-fences-late-write@example.com"
+    )
+    generation = db.get(DocumentProcessingGeneration, generation_id)
+    generation.status = "abandoned"
+    db.commit()
+
+    vectors = _Vectors()
+    vectors.records.append(
+        (generation_id, [0.1], document.organization_id, document.id, 0, 1)
+    )
+    job_id = enqueue_generation_cleanup_job(
+        db, generation_id, document.id, document.organization_id
+    )
+    db.commit()
+
+    assert process_document_cleanup_job(
+        db, job_id, vectors, _Storage()
+    ) is True
+    assert vectors.records == []
+    assert generation.status == "cleaning"
+
+    # Even if the stale worker still has the old attempt token and its lease
+    # has not expired, it cannot register another external write once cleanup
+    # has fenced the generation.
+    assert begin_generation_write_intent(
+        db,
+        generation_id,
+        document.id,
+        document.organization_id,
+        attempt_id,
+        settings.qdrant_request_timeout_seconds,
+        settings.qdrant_write_grace_seconds,
+    ) is None
+
+
 def test_reconciler_discovers_retired_generations(db):
     document, _, generation_id = _staging_generation(
         db, "cleanup-retired-generation@example.com"

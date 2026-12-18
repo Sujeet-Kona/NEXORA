@@ -6,7 +6,6 @@ from typing import Any
 
 import pymupdf
 from docx import Document as DocxDocument
-from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml.ns import qn
 from docx.table import Table as DocxTable
 from docx.text.paragraph import Paragraph

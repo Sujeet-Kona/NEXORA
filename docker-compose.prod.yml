@@ -61,6 +61,9 @@ services:
       CORS_ALLOW_CREDENTIALS: ${CORS_ALLOW_CREDENTIALS:-true}
       STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
       STORAGE_PATH: /app/storage
+      HF_HOME: /app/.cache/huggingface
+      HF_HUB_CACHE: /app/.cache/huggingface/hub
+      HF_HUB_DISABLE_TELEMETRY: "1"
       MAX_UPLOAD_SIZE_BYTES: ${MAX_UPLOAD_SIZE_BYTES:-10485760}
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
       QDRANT_URL: http://qdrant:6333
@@ -90,8 +93,10 @@ services:
       - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
     volumes:
       - api_storage:/app/storage
+      - model_cache:/app/.cache/huggingface
 
 volumes:
   postgres_storage:
   qdrant_storage:
   api_storage:
+  model_cache:

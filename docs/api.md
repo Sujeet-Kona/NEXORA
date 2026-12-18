@@ -63,7 +63,7 @@ All under `/api/v1/organizations/{id}/documents`.
 |--------|------|------|---------|----------|
 | POST | `/documents` | org member | `{ name (1–255) }` | `201` `DocumentResponse` (metadata only, status `pending`) |
 | POST | `/documents/upload` | org member | multipart file | `201` `DocumentResponse` (queued for background processing) |
-| POST | `/documents/{doc_id}/versions` | org admin/owner | multipart file | `201` `DocumentResponse` (purges old vectors/chunks, bumps version, reprocesses) |
+| POST | `/documents/{doc_id}/versions` | org admin/owner | multipart file | `201` `DocumentResponse` (stores a new version; prior active generation remains retrievable until promotion) |
 | GET | `/documents` | org member | — | `200` list (paginated) |
 | GET | `/documents/{doc_id}` | org member | — | `200` `DocumentResponse` |
 | GET | `/documents/{doc_id}/chunks/{chunk_id}` | org member | — | `200` active tenant-scoped source passage |

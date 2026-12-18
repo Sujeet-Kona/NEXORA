@@ -27,6 +27,7 @@ from backend.schemas.document import (
 from backend.services.document_processing_worker import (
     process_document_background,
 )
+from backend.services.request_throttle import enforce_rate_limit, upload_throttle
 from backend.services.document_service import (
     create_document_service,
     delete_document_service,
@@ -100,6 +101,7 @@ async def upload_document(
         get_session_factory,
     ),
 ):
+    enforce_rate_limit(upload_throttle, f"{organization_id}:{current_user.id}")
     content = await _read_upload(file)
 
     document = upload_document_service(
@@ -139,6 +141,7 @@ async def upload_document_version(
         get_qdrant_repository,
     ),
 ):
+    enforce_rate_limit(upload_throttle, f"{organization_id}:{current_user.id}")
     content = await _read_upload(file)
 
     document = upload_document_version_service(

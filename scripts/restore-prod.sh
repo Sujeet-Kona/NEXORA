@@ -15,6 +15,24 @@ command -v curl >/dev/null || { echo "curl is required for the readiness check."
 [[ ! -e "$BACKUP_DIR/.incomplete" ]] || { echo "Backup is marked incomplete." >&2; exit 2; }
 [[ -f "$BACKUP_DIR/manifest.json" && -f "$BACKUP_DIR/SHA256SUMS" ]] || { echo "Backup manifest or checksums are missing." >&2; exit 2; }
 (cd "$BACKUP_DIR" && sha256sum --check SHA256SUMS)
+python3 - "$BACKUP_DIR/manifest.json" "$BACKUP_DIR" <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+root = Path(sys.argv[2])
+if manifest.get("format_version") != 1: raise SystemExit("Unsupported backup manifest version")
+expected = {"postgres.dump.age", "qdrant.snapshot.age", "uploads.tar.gz.age"}
+artifacts = manifest.get("artifacts")
+if not isinstance(artifacts, dict) or set(artifacts) != expected: raise SystemExit("Backup manifest artifact list is incomplete or unexpected")
+for name in sorted(expected):
+    path, metadata = root / name, artifacts[name]
+    if not path.is_file(): raise SystemExit(f"Missing backup artifact: {name}")
+    if metadata.get("size_bytes") != path.stat().st_size: raise SystemExit(f"Manifest size mismatch: {name}")
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""): digest.update(chunk)
+    if metadata.get("sha256") != digest.hexdigest(): raise SystemExit(f"Manifest SHA-256 mismatch: {name}")
+PY
 export API_BIND_ADDRESS=127.0.0.1
 compose() { docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
 compose config -q

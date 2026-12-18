@@ -9,6 +9,9 @@ def test_production_compose_is_project_scoped_and_keeps_databases_private():
     assert "container_name:" not in compose
     assert '"${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"' in compose
     assert compose.count("    ports:") == 1
+    assert "DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nexora}@postgres:5432/" in compose
+    assert "POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD" in compose
+    assert "${POSTGRES_PASSWORD}@" not in compose
 
 
 def test_production_proxy_and_recovery_scripts_are_present_and_parse():
@@ -51,3 +54,27 @@ def test_backup_and_restore_scripts_require_encryption_and_loopback_restore():
     assert "snapshot.read_bytes()" not in restore
     assert 'if not collection_present:' in restore
     assert "Backup marks Qdrant collection present but its snapshot is missing" in restore
+
+
+
+def test_postgres_password_is_url_encoded_for_sqlalchemy_connections():
+    from sqlalchemy.engine import make_url
+
+    from backend.core.config import Settings
+
+    configured = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://fallback@localhost/fallback",
+        jwt_secret_key="test-secret",
+        postgres_host="postgres",
+        postgres_port=5432,
+        postgres_user="nexora",
+        postgres_password="p@ss:/#word",
+        postgres_db="nexora",
+    )
+
+    parsed = make_url(configured.resolved_database_url)
+    assert parsed.username == "nexora"
+    assert parsed.password == "p@ss:/#word"
+    assert parsed.host == "postgres"
+    assert parsed.database == "nexora"

@@ -7,13 +7,17 @@ updates, and documentation cleanup.
 
 ## 1. Executive status
 
-### Repository engineering baseline: VERIFIED
+### Previously verified integration baseline: PASS
 
-The application has a verified engineering baseline with automated tests,
-PostgreSQL migrations, tenant-scoped authorization, retrieval evaluation,
-security controls, document lifecycle recovery, and CI checks. The deployment
-repository now includes a production Compose stack with Qdrant readiness gating,
-loopback-only API publishing by default, and CI validation of Compose syntax.
+The integration baseline at PR #30 head `fd990ca02f9fe89efde8c479bec29bece0dfdc36`
+passed the recorded 721-test CI run and production ARM64/Compose smoke checks.
+
+### Current post-CI branch state: NOT YET VERIFIED
+
+The branch has since received additional Compose, frontend upload-progress,
+backup/restore, Caddy and regression-test changes. Those changes are present
+in source, but the previous CI run does not cover them. The current branch must
+not be called fully verified until the relevant tests and runtime drills pass.
 
 ### Public production deployment: NOT CLAIMED
 

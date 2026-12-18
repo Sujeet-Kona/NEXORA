@@ -15,7 +15,7 @@ def _register_and_login(client, email, name):
     return login.json()["access_token"]
 
 
-def test_chunk_preview_returns_only_the_callers_active_document_chunk(client, db):
+def test_chunk_preview_returns_only_the_callers_active_document_chunk(client, session_factory):
     token = _register_and_login(
         client,
         "citation-owner@example.com",
@@ -46,16 +46,21 @@ def test_chunk_preview_returns_only_the_callers_active_document_chunk(client, db
         page_end=2,
         text="The retention period is seven years.",
     )
-    db.add(chunk)
-    db.query(Document).filter(Document.id == document_id).update(
-        {Document.status: DocumentStatus.READY},
-        synchronize_session=False,
-    )
-    db.commit()
-    db.refresh(chunk)
+    db = session_factory()
+    try:
+        db.add(chunk)
+        db.query(Document).filter(Document.id == document_id).update(
+            {Document.status: DocumentStatus.READY},
+            synchronize_session=False,
+        )
+        db.commit()
+        db.refresh(chunk)
+        chunk_id = chunk.id
+    finally:
+        db.close()
 
     response = client.get(
-        f"/api/v1/organizations/{organization_id}/documents/{document_id}/chunks/{chunk.id}",
+        f"/api/v1/organizations/{organization_id}/documents/{document_id}/chunks/{chunk_id}",
         headers=headers,
     )
 
@@ -70,7 +75,7 @@ def test_chunk_preview_returns_only_the_callers_active_document_chunk(client, db
     }
 
 
-def test_chunk_preview_rejects_cross_tenant_access(client, db):
+def test_chunk_preview_rejects_cross_tenant_access(client, session_factory):
     owner_token = _register_and_login(
         client,
         "citation-owner-two@example.com",
@@ -102,15 +107,20 @@ def test_chunk_preview_rejects_cross_tenant_access(client, db):
         page_end=1,
         text="Private tenant content.",
     )
-    db.add(chunk)
-    db.query(Document).filter(Document.id == document["id"]).update(
-        {Document.status: DocumentStatus.READY},
-        synchronize_session=False,
-    )
-    db.commit()
+    db = session_factory()
+    try:
+        db.add(chunk)
+        db.query(Document).filter(Document.id == document["id"]).update(
+            {Document.status: DocumentStatus.READY},
+            synchronize_session=False,
+        )
+        db.commit()
+        chunk_id = chunk.id
+    finally:
+        db.close()
 
     response = client.get(
-        f"/api/v1/organizations/{organization['id']}/documents/{document['id']}/chunks/{chunk.id}",
+        f"/api/v1/organizations/{organization['id']}/documents/{document['id']}/chunks/{chunk_id}",
         headers=outsider_headers,
     )
 

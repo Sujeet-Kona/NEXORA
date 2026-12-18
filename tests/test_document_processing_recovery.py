@@ -36,7 +36,7 @@ def create_processing_document(db, email):
         user_id=user.id,
     )
 
-    create_document(
+    document = create_document(
         db=db,
         organization_id=organization.id,
         uploaded_by=user.id,
@@ -444,7 +444,7 @@ def test_dispatcher_skips_metadata_only_pending_documents(
         name="Metadata Only Company",
         user_id=user.id,
     )
-    document = create_document(
+    create_document(
         db=db,
         organization_id=organization.id,
         uploaded_by=user.id,

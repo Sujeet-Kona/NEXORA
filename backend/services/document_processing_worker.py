@@ -68,6 +68,8 @@ def process_document_background(
             extra={"document_id": document_id},
         )
     finally:
-        if db is not None:
-            db.close()
-        _PROCESSING_SEMAPHORE.release()
+        try:
+            if db is not None:
+                db.close()
+        finally:
+            _PROCESSING_SEMAPHORE.release()

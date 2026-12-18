@@ -29,40 +29,25 @@ availability, throughput, or scale that has not been measured.
 
 ### Automated test and CI baseline
 
-The latest PR CI verification for the durable document-lifecycle and
-deployment-readiness changes completed successfully:
+The latest PR CI verification for the integrated frontend and
+deployment-readiness branch completed successfully:
 
-- **706 tests passed**, with no failures, errors, or skips, in 142.99 seconds.
-- GitHub Actions run [50326702331](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50326702331)
-  (run #543) tested PR #28's merge commit
-  `30afdd01da59353f01356384f09dae267595d412`, which includes PR head
-  `2dba7162341b7bef5be23215fe349deedc0bc103`.
-- Run #543 built the production API image and booted the isolated production
-  Compose stack. PostgreSQL and Qdrant became healthy, the API `/health`
-  endpoint passed, and in-container Alembic reported
-  `a4b5c6d7e8f9 (head)`.
-- The run also passed Qdrant service readiness, production Compose
-  configuration validation, PostgreSQL migrations, `pip-audit`
-  (`No known vulnerabilities found`), backend byte-compilation, and the
-  full pytest suite. The `pytest-results` artifact uploaded successfully.
-- The PostgreSQL + real-Qdrant integration tests exercised generation
-  upsert/query/delete/count operations, including the delayed-upsert lifecycle
-  regression coverage.
+- **721 tests passed** in 107.22 seconds, with no reported failures.
+- GitHub Actions run [50354126097](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50354126097)
+  (run #592) tested PR #30 head
+  `22f9fef384dac3dd523f94db6aadd6f298514c51`.
+- The run built the production API image on a native ARM64 runner.
+- The isolated production Compose stack booted successfully. PostgreSQL and
+  Qdrant became ready; API liveness and dependency readiness passed; packaged
+  frontend HTML, CSS, and JavaScript were served; and the Hugging Face model
+  cache volume passed its write-permission check.
+- PostgreSQL migrations, `pip-audit`, backend byte-compilation, Ruff lint,
+  and the full pytest suite passed.
+- The CI run verifies the repository's Compose stack in a clean GitHub-hosted
+  environment. It does not verify a real OCI VM, DNS/TLS, external LLM quota,
+  ARM64 model inference performance, backups/restores, or browser-driven
+  end-to-end user journeys.
 
-Additional local integration verification on **2026-11-07** used PostgreSQL 17
-and Qdrant 1.19.1 with the integration services running:
-
-- **590 tests passed**
-- **0 skipped**
-- **0 warnings**
-- Alembic migrations applied successfully to the isolated `nexora_test` database
-- backend byte-compilation passed
-- `pip-audit 2.10.1 -r requirements.txt`: **No known vulnerabilities found**
-
-The local integration run is separate from the GitHub Actions baseline; the
-two test counts are not being conflated. CI runs the test stack through GitHub
-Actions. The live retrieval benchmark is not part of CI because it requires
-heavyweight embedding/reranker models and Qdrant.
 
 ### Live retrieval evaluation
 

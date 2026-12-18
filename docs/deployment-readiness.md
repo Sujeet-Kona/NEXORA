@@ -38,10 +38,11 @@ The final hardening/gap-closure baseline reached:
   validation, PostgreSQL 17 migrations, `pip-audit`, and backend byte-compilation.
 - Test report artifact: `pytest-results` from
   [GitHub Actions run 50219223122](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50219223122).
-- The branch subsequently received a documentation-only update to this
-  readiness assessment (`f4753bd9bda744c8c0d6fc2dea3a5f4209332c03`).
-  That documentation commit has not yet received its own CI run; the code
-  revision tested above is unchanged.
+- The branch subsequently received documentation-only updates to this
+  readiness assessment (`f4753bd9bda744c8c0d6fc2dea3a5f4209332c03` and
+  `a95d7f5ea0c248245c6bd6ea48ddb74e77d2e40e`). Those documentation commits
+  have not yet received their own CI run; the application code tested above
+  is unchanged.
 
 Additional local integration verification on **2026-11-07** used PostgreSQL 17
 and Qdrant 1.19.1 with the integration services running:

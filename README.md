@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Sujeet-Kona/NEXORA/actions/workflows/ci.yml/badge.svg)](https://github.com/Sujeet-Kona/NEXORA/actions/workflows/ci.yml)
 
-**A multi-tenant retrieval-augmented generation platform** built as a FastAPI modular monolith. NEXORA ingests PDF and DOCX documents, retrieves evidence through lexical and dense search, and produces cited answers through a local LLM runtime. If retrieval does not return sufficient evidence, the system refuses before generation.
+**A multi-tenant retrieval-augmented generation platform** built as a FastAPI modular monolith. NEXORA ingests PDF and DOCX documents, retrieves evidence through lexical and dense search, and produces cited answers through a configurable LLM provider (local Ollama or an OpenAI-compatible external provider). If retrieval does not return sufficient evidence, the system refuses before generation.
 
 > **Scope:** NEXORA is a production-oriented engineering project, not a claim of a deployed or fully managed SaaS product. The retrieval metrics below apply only to the documented 16-document benchmark corpus; they are not production SLAs or universal answer-accuracy claims.
 
@@ -37,7 +37,7 @@ flowchart LR
     RRF --> RERANK[Cross-encoder reranking]
     RERANK --> GATE{Sufficient evidence?}
     GATE -->|No| REFUSE[Deterministic refusal]
-    GATE -->|Yes| LLM[Ollama LLM]
+    GATE -->|Yes| LLM[Configured LLM provider]
     LLM --> CITATIONS[Validated citations]
     CITATIONS --> SSE[SSE response]
 ~~~
@@ -125,7 +125,7 @@ The inference provider is deployment-configured. When OpenRouter or another exte
 | Vector retrieval | Qdrant, BGE-M3 |
 | Lexical retrieval | BM25 / rank-bm25 |
 | Reranking | sentence-transformers cross-encoder |
-| Local inference | Ollama |
+| LLM inference | Ollama local runtime or configured OpenAI-compatible provider |
 | Documents | PyMuPDF, python-docx |
 | Testing / delivery | pytest, Docker, Docker Compose, GitHub Actions |
 

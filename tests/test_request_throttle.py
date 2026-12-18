@@ -1,5 +1,3 @@
-import pytest
-
 from backend.services.request_throttle import RequestThrottle
 
 

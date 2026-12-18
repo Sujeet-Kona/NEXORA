@@ -389,3 +389,72 @@ def test_admin_can_delete_document(db):
             document_id=document.id,
             current_user=owner,
         )
+
+
+
+def test_failed_initial_upload_persists_orphan_file_cleanup(
+    db,
+    monkeypatch,
+):
+    from backend.db.models import DocumentCleanupJob
+    from backend.core.exceptions import DocumentUploadFailedError
+    from backend.services import document_service as service_module
+
+    user = create_user(
+        db,
+        "document-initial-upload-cleanup@example.com",
+        "Initial Upload Cleanup",
+    )
+    organization = create_organization_service(
+        db=db,
+        name="Initial Upload Cleanup Company",
+        user_id=user.id,
+    )
+
+    class FailingDeleteStorage:
+        def __init__(self, base_path):
+            pass
+
+        def save(self, **kwargs):
+            return "organizations/1/documents/1/orphan.pdf"
+
+        def delete(self, storage_key):
+            raise OSError("simulated storage outage")
+
+    monkeypatch.setattr(
+        service_module,
+        "_validate_upload",
+        lambda filename, content, content_type: filename,
+    )
+    monkeypatch.setattr(
+        service_module,
+        "LocalStorage",
+        FailingDeleteStorage,
+    )
+    monkeypatch.setattr(
+        service_module,
+        "finalize_document_upload",
+        lambda **kwargs: (_ for _ in ()).throw(RuntimeError("simulated SQL failure")),
+    )
+
+    with pytest.raises(DocumentUploadFailedError):
+        service_module.upload_document_service(
+            db=db,
+            organization_id=organization.id,
+            filename="orphan.pdf",
+            content=b"test",
+            content_type="application/pdf",
+            current_user=user,
+        )
+
+    job = (
+        db.query(DocumentCleanupJob)
+        .filter(
+            DocumentCleanupJob.job_type == "storage",
+            DocumentCleanupJob.organization_id == organization.id,
+            DocumentCleanupJob.storage_key
+            == "organizations/1/documents/1/orphan.pdf",
+        )
+        .one()
+    )
+    assert job.status == "pending"

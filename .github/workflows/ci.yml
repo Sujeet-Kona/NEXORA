@@ -70,6 +70,20 @@ jobs:
               raise SystemExit("Qdrant did not become ready within 60 seconds")
           PY
 
+      - name: Validate production Compose configuration
+        run: |
+          cat > .env.compose-check <<'EOF'
+          POSTGRES_USER=nexora
+          POSTGRES_PASSWORD=compose-check-only-password
+          POSTGRES_DB=nexora
+          JWT_SECRET_KEY=compose-check-only-secret-with-more-than-32-characters
+          OLLAMA_BASE_URL=http://host.docker.internal:11434
+          OLLAMA_MODEL=qwen3:8b
+          ENVIRONMENT=production
+          EOF
+          docker compose --env-file .env.compose-check -f docker-compose.prod.yml config -q
+          rm -f .env.compose-check
+
       - name: Apply database migrations
         run: alembic upgrade head
 

@@ -173,3 +173,22 @@ organization's chunk text and cached in memory (`bm25_service.py`, guarded by an
 `RLock`). It is invalidated whenever chunks change (upload, version replace,
 delete). The tokenizer lowercases text and splits on `\w+` (word characters),
 and chunks with zero query-term overlap are filtered out of results.
+
+
+## Resource limits
+
+The synchronous ingestion path enforces these safety ceilings:
+
+- Upload size: 10 MiB by default (MAX_UPLOAD_SIZE_BYTES).
+- PDF page count: 500 pages maximum.
+- DOCX ZIP entries: 2,000 maximum.
+- DOCX total uncompressed archive size: 50 MiB maximum.
+- DOCX per-entry compression ratio: 100:1 maximum.
+- Extracted text: 1,000,000 characters maximum.
+- Generated chunks: 10,000 maximum.
+- Document processing concurrency: one active job per API process; deferred
+  jobs remain pending for the database dispatcher when capacity frees.
+
+These are protective limits for the current small-VM deployment target, not
+claims of arbitrary document-size support. OCR for scanned PDFs remains
+unsupported.

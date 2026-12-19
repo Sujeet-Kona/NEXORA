@@ -45,6 +45,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
     documents = []
     organizations = []
     uploaded = []
+    stream_requests = [0]
 
     def api_mock(route):
         request = route.request
@@ -99,17 +100,25 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             ]
             route.fulfill(json=documents[0], status=201)
         elif path.endswith("/organizations/11/query/stream"):
-            route.fulfill(
-                status=200,
-                content_type="text/event-stream",
-                body=(
-                    'event: token\ndata: {"delta":"Answer grounded in demo.pdf."}\n\n'
-                    'event: done\ndata: {"answer":"Answer grounded in demo.pdf.",'
-                    '"sources":[{"citation_index":1,"document_id":21,'
-                    '"document_name":"demo.pdf","chunk_id":34,"chunk_index":0,'
-                    '"page_start":1,"page_end":1,"score":0.95}]}\n\n'
-                ),
-            )
+            stream_requests[0] += 1
+            if stream_requests[0] == 1:
+                route.fulfill(
+                    status=200,
+                    content_type="text/event-stream",
+                    body=(
+                        'event: token\ndata: {"delta":"Answer grounded in demo.pdf."}\n\n'
+                        'event: done\ndata: {"answer":"Answer grounded in demo.pdf.",'
+                        '"sources":[{"citation_index":1,"document_id":21,'
+                        '"document_name":"demo.pdf","chunk_id":34,"chunk_index":0,'
+                        '"page_start":1,"page_end":1,"score":0.95}]}\n\n'
+                    ),
+                )
+            else:
+                route.fulfill(
+                    status=200,
+                    content_type="text/event-stream",
+                    body='event: token\ndata: {"delta":"Partial answer"}\n\n',
+                )
         elif path.endswith("/organizations/11/documents/21/chunks/34"):
             route.fulfill(
                 json={
@@ -191,9 +200,22 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.locator("#source-close").click()
             page.locator("#source-dialog").wait_for(state="hidden")
 
-            # The production control is an icon-only button with id="logout";
-            # its title is a tooltip, not a reliable accessible-name selector.
-            page.locator("#logout").click()
+            page.locator("#question").fill("Ask a second question")
+            page.get_by_role("button", name="Send question").click()
+            page.get_by_text(
+                "The answer stream ended before completion. Please try again."
+            ).wait_for()
+
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert page.locator("#org-select").is_visible()
+            assert page.get_by_role("button", name="Ask NEXORA").is_visible()
+            assert page.get_by_role("button", name="Knowledge library").is_visible()
+            assert page.get_by_role("button", name="Sign out").is_visible()
+            assert page.evaluate(
+                "document.documentElement.scrollWidth <= window.innerWidth"
+            )
+            assert page.get_by_role("log", name="Conversation").is_visible()
+            page.get_by_role("button", name="Sign out").click()
             page.locator("#auth-screen").wait_for(state="visible")
         finally:
             browser.close()

@@ -51,7 +51,9 @@ The latest PR #30 integration run completed successfully:
 
 The backup/restore scripts have not been executed against a real deployment.
 No off-host backup, isolated restore drill, target-VM performance measurement,
-public DNS/TLS check, or live OCI application journey is claimed.
+public DNS/TLS check, or live OCI application journey is claimed. The live
+retrieval benchmark must also be rerun after reindexing with the repeated-source
+chunk preservation fix before the published 220-chunk result is treated as current.
 
 
 ### Live retrieval evaluation

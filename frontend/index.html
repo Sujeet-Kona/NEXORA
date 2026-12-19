@@ -22,7 +22,7 @@
     </div>
     <div class="auth-panel">
       <div class="auth-mobile-brand brand"><span class="brand-mark">N</span><span>NEXORA</span></div>
-      <div class="auth-box"><div class="eyebrow">WELCOME TO YOUR WORKSPACE</div><h2 id="auth-title">Sign in</h2><p class="muted" id="auth-subtitle">Continue to your your knowledge workspace.</p>
+      <div class="auth-box"><div class="eyebrow">WELCOME TO YOUR WORKSPACE</div><h2 id="auth-title">Sign in</h2><p class="muted" id="auth-subtitle">Continue to your knowledge workspace.</p>
         <form id="auth-form" class="stack">
           <label id="name-wrap" class="field hidden">Full name<input id="full-name" autocomplete="name" maxlength="255"></label>
           <label class="field">Email address<input id="email" type="email" autocomplete="email" required></label>
@@ -45,16 +45,16 @@
       <div class="nav-label">YOUR SPACE</div>
       <button class="nav-item active" data-view="chat"><span class="nav-icon">◈</span> Ask NEXORA <kbd>01</kbd></button>
       <button class="nav-item" data-view="library"><span class="nav-icon">▤</span> Knowledge library <kbd>02</kbd></button>
-      <div class="sidebar-bottom"><div class="system-card"><span class="status-dot"></span><div><strong>Provider-configured inference</strong><small>External provider may receive retrieved context</small></div><span class="system-spark">✳</span></div><div class="user-row"><div class="avatar" id="user-avatar">N</div><div class="user-meta"><strong id="user-name">Workspace user</strong><small id="user-email"></small></div><button class="icon-btn" id="logout" title="Sign out">↗</button></div></div>
+      <div class="sidebar-bottom"><div class="system-card"><span class="status-dot"></span><div><strong>Provider-configured inference</strong><small>External provider may receive retrieved context</small></div><span class="system-spark">✳</span></div><div class="user-row"><div class="avatar" id="user-avatar">N</div><div class="user-meta"><strong id="user-name">Workspace user</strong><small id="user-email"></small></div><button class="icon-btn" id="logout" title="Sign out" aria-label="Sign out">↗</button></div></div>
     </aside>
 
     <main class="main">
-      <header class="topbar"><div><span class="breadcrumb">NEXORA</span><span class="crumb-sep">/</span><span id="page-name">Ask NEXORA</span></div><div class="top-actions"><span class="secure-label"><span class="status-dot"></span> AUTHENTICATED SESSION</span><button class="icon-btn" id="refresh" title="Refresh workspace">↻</button></div></header>
+      <header class="topbar"><div><span class="breadcrumb">NEXORA</span><span class="crumb-sep">/</span><span id="page-name">Ask NEXORA</span></div><div class="top-actions"><span class="secure-label"><span class="status-dot"></span> AUTHENTICATED SESSION</span><button class="icon-btn" id="refresh" title="Refresh workspace" aria-label="Refresh workspace">↻</button></div></header>
       <section id="chat-view" class="view">
         <div class="chat-heading"><div class="eyebrow"><span class="pulse"></span> GROUNDED INTELLIGENCE</div><h1>Good questions lead<br>to <em>clear answers.</em></h1><p>Ask across your documents. Every supported answer comes with sources you can inspect.</p></div>
         <div class="chat-layout">
           <div class="conversation-panel">
-            <div id="messages" class="messages"><div class="welcome-message"><div class="welcome-icon">✳</div><strong>Your knowledge, connected.</strong><p>Choose a workspace, add documents to your library, then ask a question. NEXORA will retrieve relevant passages and show where its answer came from.</p><div class="suggestions"><button class="suggestion">Summarize the key points in my documents</button><button class="suggestion">What topics are covered in this knowledge base?</button></div></div></div>
+            <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions text" aria-label="Conversation"><div class="welcome-message"><div class="welcome-icon">✳</div><strong>Your knowledge, connected.</strong><p>Choose a workspace, add documents to your library, then ask a question. NEXORA will retrieve relevant passages and show where its answer came from.</p><div class="suggestions"><button class="suggestion">Summarize the key points in my documents</button><button class="suggestion">What topics are covered in this knowledge base?</button></div></div></div>
             <form id="ask-form" class="composer"><textarea id="question" rows="1" maxlength="2000" placeholder="Ask a question about your documents…" required></textarea><div class="composer-foot"><span><span class="kbd-dot">↵</span> Enter to send · Shift + Enter for a new line</span><button class="send-btn" id="send" type="submit" aria-label="Send question">↑</button></div></form>
             <div class="disclaimer">Answers are generated from retrieved context. Always verify important details against the cited source.</div>
           </div>
@@ -72,11 +72,11 @@
     </main>
   </div>
   <div id="toast" class="toast" role="status"></div>
-  <dialog id="source-dialog" class="modal source-modal">
+  <dialog id="source-dialog" class="modal source-modal" aria-labelledby="source-heading">
     <div class="modal-head"><div><div class="eyebrow">CITED SOURCE PASSAGE</div><h2 id="source-heading">Source</h2></div><button class="icon-btn" id="source-close" type="button" aria-label="Close source">×</button></div>
     <p id="source-details" class="muted"></p>
     <pre id="source-content" class="source-content"></pre>
   </dialog>
-  <dialog id="org-dialog" class="modal"><form method="dialog" id="org-form"><div class="modal-head"><div><div class="eyebrow">NEW WORKSPACE</div><h2>Create a space</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div><p class="muted">Create an organization to keep documents and retrieval scoped together.</p><label class="field">Workspace name<input id="org-name" maxlength="255" required placeholder="e.g. Research team"></label><div class="modal-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn primary" id="create-org" type="submit">Create workspace ↗</button></div></form></dialog>
+  <dialog id="org-dialog" class="modal" aria-labelledby="org-dialog-title"><form method="dialog" id="org-form"><div class="modal-head"><div><div class="eyebrow">NEW WORKSPACE</div><h2 id="org-dialog-title">Create a space</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div><p class="muted">Create an organization to keep documents and retrieval scoped together.</p><label class="field">Workspace name<input id="org-name" maxlength="255" required placeholder="e.g. Research team"></label><div class="modal-actions"><button class="btn ghost" value="cancel">Cancel</button><button class="btn primary" id="create-org" type="submit">Create workspace ↗</button></div></form></dialog>
   <script src="/static/app.js" defer></script>
 </body></html>

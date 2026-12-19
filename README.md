@@ -79,7 +79,7 @@ Security controls include JWT access tokens, refresh-token rotation and revocati
 
 The live benchmark seeds an isolated benchmark organization, runs the normal ingestion/indexing path, evaluates labeled questions, and removes the temporary benchmark data.
 
-**Benchmark size:** 16 documents · 220 chunks · 60 labeled retrieval questions.
+**Last measured baseline (before the repeated-passage preservation fix):** 16 documents · 220 chunks · 60 labeled retrieval questions. Re-run after reindexing before treating the chunk count or metrics as current.
 
 | Configuration | Recall@1 | Recall@5 | Recall@10 | Precision@10 | MRR |
 |---|---:|---:|---:|---:|---:|
@@ -95,6 +95,7 @@ The live benchmark seeds an isolated benchmark organization, runs the normal ing
 - Hybrid RRF achieved **93.33% Recall@5** and **100.00% Recall@10**.
 - The reranker did **not** improve the reported aggregate benchmark: MRR was 0.7481 for RRF and 0.7440 after reranking.
 - Recall and precision are retrieval metrics, not answer accuracy.
+- These measurements predate the 2026-12-19 repeated-passage preservation correction. That correction can change chunk counts when the source corpus contains repeated passages; re-run the live benchmark after reindexing before presenting these figures as current.
 - Results describe this small, controlled corpus only.
 
 The completed run verified cleanup of all temporary benchmark entities:

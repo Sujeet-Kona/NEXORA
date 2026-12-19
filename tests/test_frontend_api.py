@@ -95,7 +95,13 @@ def test_frontend_bounds_refresh_retry_and_flushes_sse_buffer(client):
     assert 'if(state.org&&state.org.id===organizationId)scheduleDocumentPoll()' in script
     assert 'XMLHttpRequest' in script
     assert 'uploadWithProgress' in script
+    assert 'Cancel upload of ' in script
+    assert 'activeRequest?.abort()' in script
+    assert 'receivedDone' in script
+    assert 'The answer stream ended before completion.' in script
     assert 'upload-progress' in client.get('/static/styles.css').text
+    assert 'button:focus-visible' in client.get('/static/styles.css').text
+    assert 'aria-label="Sign out"' in client.get('/').text
 
 
 

@@ -47,7 +47,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
 
     def api_mock(route):
         request = route.request
-        path = urlsplit(request.url).path.rstrip("/")
+        path = urlsplit(request.url).path.removeprefix("/api/v1").rstrip("/")
         method = request.method
 
         if path == "/auth/login" and method == "POST":

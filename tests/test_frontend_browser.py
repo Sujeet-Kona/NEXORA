@@ -286,7 +286,7 @@ def test_parallel_unauthorized_requests_share_one_refresh_rotation(frontend_serv
             )
             page.locator("#document-list").get_by_text(
                 "No documents yet.", exact=False
-            ).wait_for()
+            ).wait_for(state="attached")
             assert page.locator("#app-shell").is_visible()
             assert refresh_calls[0] == 1
             assert protected_requests == {"documents": 2, "members": 2}

@@ -22,7 +22,7 @@ args = sys.argv[1:]
 failure = os.environ.get("NEXORA_FAKE_DOCKER_FAILURE", "")
 log_path = Path(os.environ["NEXORA_FAKE_DOCKER_LOG"])
 with log_path.open("a", encoding="utf-8") as log:
-    log.write(" ".join(args) + "\\n")
+    log.write(" ".join(args) + "\n")
 
 if "config" in args:
     raise SystemExit(0)
@@ -120,7 +120,7 @@ def _prepare_backup_run(
     scripts.mkdir(parents=True)
     shutil.copy2(ROOT / "scripts" / "backup-prod.sh", scripts / "backup-prod.sh")
     (repo / "docker-compose.prod.yml").write_text(
-        "services:\\n  api: {}\\n", encoding="utf-8"
+        "services:\n  api: {}\n", encoding="utf-8"
     )
 
     fake_bin = tmp_path / "bin"
@@ -131,7 +131,7 @@ def _prepare_backup_run(
         executable.chmod(0o755)
 
     env_file = tmp_path / "production.env"
-    env_file.write_text("TEST_ONLY=true\\n", encoding="utf-8")
+    env_file.write_text("TEST_ONLY=true\n", encoding="utf-8")
     backup_dir = tmp_path / "backup"
     log_path = tmp_path / "docker.log"
     state_path = tmp_path / "docker-run-count"

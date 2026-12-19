@@ -187,6 +187,9 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.get_by_text("Answer grounded in demo.pdf.").wait_for()
             page.get_by_role("button", name="Open cited passage").click()
             page.get_by_text("The source passage used for this answer.").wait_for()
+            # Close the citation dialog before interacting with the workspace header.
+            page.locator("#source-close").click()
+            page.locator("#source-dialog").wait_for(state="hidden")
 
             # The production control is an icon-only button with id="logout";
             # its title is a tooltip, not a reliable accessible-name selector.

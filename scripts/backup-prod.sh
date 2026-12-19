@@ -39,8 +39,11 @@ cleanup() {
 trap cleanup EXIT
 
 echo "Stopping API to quiesce document workers and writes..."
-compose stop --timeout 300 api
+# Set this before the stop request: Compose can report a partial failure after
+# it has already stopped the container, so the EXIT trap must still try to
+# restore service availability.
 API_STOPPED=1
+compose stop --timeout 300 api
 echo "Dumping PostgreSQL..."
 compose exec -T postgres sh -ec 'pg_dump --format=custom --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' > "$BACKUP_DIR/postgres.dump"
 test -s "$BACKUP_DIR/postgres.dump"

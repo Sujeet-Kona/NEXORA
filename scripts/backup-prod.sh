@@ -19,11 +19,28 @@ chmod 700 "$BACKUP_DIR"
 compose() { docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
 compose config -q
 touch "$BACKUP_DIR/.incomplete"
-restart_api() { compose start api >/dev/null 2>&1 || echo "WARNING: could not restart API; start it manually." >&2; }
-trap 'rm -f "$BACKUP_DIR/postgres.dump" "$BACKUP_DIR/qdrant.snapshot" "$BACKUP_DIR/uploads.tar.gz"; restart_api' EXIT
+API_STOPPED=0
+cleanup() {
+  local status=$?
+  rm -f "$BACKUP_DIR/postgres.dump" "$BACKUP_DIR/qdrant.snapshot" "$BACKUP_DIR/uploads.tar.gz"
+  if [[ "$API_STOPPED" -eq 1 ]]; then
+    if ! compose start api >/dev/null 2>&1; then
+      echo "ERROR: could not restart API; start it manually. Backup remains marked incomplete." >&2
+      status=1
+    else
+      API_STOPPED=0
+    fi
+  fi
+  if [[ "$status" -ne 0 ]]; then
+    touch "$BACKUP_DIR/.incomplete"
+  fi
+  return "$status"
+}
+trap cleanup EXIT
 
 echo "Stopping API to quiesce document workers and writes..."
 compose stop --timeout 300 api
+API_STOPPED=1
 echo "Dumping PostgreSQL..."
 compose exec -T postgres sh -ec 'pg_dump --format=custom --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' > "$BACKUP_DIR/postgres.dump"
 test -s "$BACKUP_DIR/postgres.dump"
@@ -96,8 +113,10 @@ manifest={"format_version":1,"created_at":datetime.now(timezone.utc).isoformat()
 (root/"manifest.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
 PY
 (cd "$BACKUP_DIR" && sha256sum postgres.dump.age qdrant.snapshot.age uploads.tar.gz.age > SHA256SUMS)
+# Do not mark the backup complete until the production API has restarted.
+compose start api
+API_STOPPED=0
 rm -f "$BACKUP_DIR/.incomplete"
-restart_api
 trap - EXIT
 echo "Encrypted backup created: $BACKUP_DIR"
 echo "Copy this directory to storage outside the VM; remote upload is not automated."

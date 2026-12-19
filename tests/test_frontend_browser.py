@@ -118,13 +118,37 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page()
+        browser_diagnostics = []
+        page.on("pageerror", lambda error: browser_diagnostics.append(f"pageerror: {error}"))
+        page.on(
+            "console",
+            lambda message: browser_diagnostics.append(
+                f"console {message.type}: {message.text}"
+            ) if message.type == "error" else None,
+        )
+        page.on(
+            "requestfailed",
+            lambda request: browser_diagnostics.append(
+                f"requestfailed: {request.method} {request.url}: "
+                f"{request.failure}"
+            ),
+        )
         page.route("**/api/v1/**", api_mock)
         try:
             page.goto(frontend_server, wait_until="domcontentloaded")
+            assert page.locator("script[src='/static/app.js']").count() == 1
             page.get_by_label("Email address").fill("browser@example.com")
             page.get_by_label("Password").fill("StrongPass123!")
             page.get_by_role("button", name="Continue").click()
-            page.locator("#app-shell").wait_for(state="visible")
+            page.wait_for_function(
+                "() => !document.querySelector('#app-shell').classList.contains('hidden') "
+                "|| Boolean(document.querySelector('#auth-error').textContent.trim())"
+            )
+            assert page.locator("#app-shell").is_visible(), (
+                "Frontend login did not reach the workspace. "
+                f"Auth error: {page.locator('#auth-error').text_content()!r}. "
+                f"Browser diagnostics: {browser_diagnostics!r}"
+            )
 
             page.locator("#new-org").click()
             page.locator("#org-dialog[open]").wait_for(state="visible")

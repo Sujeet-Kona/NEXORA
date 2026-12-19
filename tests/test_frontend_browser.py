@@ -1,0 +1,133 @@
+import json
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+
+class QuietStaticHandler(SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+
+@pytest.fixture
+def frontend_server():
+    frontend_dir = Path(__file__).resolve().parents[1] / "frontend"
+
+    class Handler(QuietStaticHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(frontend_dir), **kwargs)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_browser_login_workspace_upload_streamed_answer_and_citation(
+    frontend_server,
+):
+    documents = []
+    organizations = []
+    uploaded = []
+
+    def api_mock(route):
+        request = route.request
+        path = request.url.split("/api/v1", 1)[-1]
+        method = request.method
+
+        if path == "/auth/login" and method == "POST":
+            route.fulfill(
+                json={"access_token": "browser-access", "refresh_token": "browser-refresh"}
+            )
+        elif path == "/auth/me":
+            route.fulfill(
+                json={"id": 7, "full_name": "Browser Tester", "email": "browser@example.com"}
+            )
+        elif path == "/organizations" and method == "GET":
+            route.fulfill(json=organizations)
+        elif path == "/organizations" and method == "POST":
+            organizations[:] = [{"id": 11, "name": "Browser Demo"}]
+            route.fulfill(json=organizations[0], status=201)
+        elif path == "/organizations/11/members":
+            route.fulfill(json=[{"user_id": 7, "role": "owner"}])
+        elif path == "/organizations/11/documents" and method == "GET":
+            route.fulfill(json=documents)
+        elif path == "/organizations/11/documents/upload" and method == "POST":
+            uploaded.append(request.headers.get("content-type", ""))
+            documents[:] = [
+                {
+                    "id": 21,
+                    "name": "demo.pdf",
+                    "file_size": 128,
+                    "page_count": 1,
+                    "version": 1,
+                    "status": "ready",
+                }
+            ]
+            route.fulfill(json=documents[0], status=201)
+        elif path == "/organizations/11/query/stream":
+            route.fulfill(
+                status=200,
+                content_type="text/event-stream",
+                body=(
+                    'event: token\\ndata: {"delta":"Answer grounded in demo.pdf."}\\n\\n'
+                    'event: done\\ndata: {"answer":"Answer grounded in demo.pdf.",'
+                    '"sources":[{"citation_index":1,"document_id":21,'
+                    '"document_name":"demo.pdf","chunk_id":34,"chunk_index":0,'
+                    '"page_start":1,"page_end":1,"score":0.95}]}\\n\\n'
+                ),
+            )
+        elif path == "/organizations/11/documents/21/chunks/34":
+            route.fulfill(json={"chunk_index": 0, "page_start": 1, "page_end": 1,
+                                "text": "The source passage used for this answer."})
+        elif path == "/auth/logout":
+            route.fulfill(status=204, body="")
+        else:
+            route.fulfill(status=404, json={"detail": f"Unexpected API request: {method} {path}"})
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.route("**/api/v1/**", api_mock)
+        try:
+            page.goto(frontend_server, wait_until="networkidle")
+            page.get_by_label("Email address").fill("browser@example.com")
+            page.get_by_label("Password").fill("StrongPass123!")
+            page.get_by_role("button", name="Continue").click()
+            page.locator("#app-shell").wait_for(state="visible")
+
+            page.get_by_role("button", name="Create workspace").click()
+            page.get_by_label("Workspace name").fill("Browser Demo")
+            page.get_by_role("button", name="Create workspace").last.click()
+            page.get_by_text("Browser Demo", exact=False).wait_for()
+
+            page.get_by_role("button", name="Knowledge library").click()
+            page.locator("#file-input").set_input_files(
+                {
+                    "name": "demo.pdf",
+                    "mimeType": "application/pdf",
+                    "buffer": b"%PDF-1.4 browser smoke fixture",
+                }
+            )
+            page.get_by_text("demo.pdf", exact=True).wait_for()
+            assert uploaded, "The browser did not submit the document upload"
+
+            page.get_by_role("button", name="Ask NEXORA").click()
+            page.locator("#question").fill("What does the demo document say?")
+            page.get_by_role("button", name="Send question").click()
+            page.get_by_text("Answer grounded in demo.pdf.").wait_for()
+            page.get_by_role("button", name="Open cited passage").click()
+            page.get_by_text("The source passage used for this answer.").wait_for()
+
+            page.get_by_role("button", name="Sign out").click()
+            page.locator("#auth-screen").wait_for(state="visible")
+        finally:
+            browser.close()

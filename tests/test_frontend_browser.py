@@ -122,7 +122,9 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.get_by_role("button", name="Create workspace").click()
             page.get_by_label("Workspace name").fill("Browser Demo")
             page.get_by_role("button", name="Create workspace").last.click()
-            page.locator("#context-org").get_by_text("Browser Demo").wait_for()
+            page.wait_for_function(
+                "document.querySelector('#context-org')?.textContent === 'Browser Demo'"
+            )
 
             page.get_by_role("button", name="Knowledge library").click()
             page.locator("#file-input").set_input_files(

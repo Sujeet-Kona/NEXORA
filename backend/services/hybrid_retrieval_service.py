@@ -1,6 +1,7 @@
 from dataclasses import dataclass, replace
 import logging
 import math
+import time
 
 from sentence_transformers import CrossEncoder
 from sqlalchemy.orm import Session
@@ -65,17 +66,39 @@ class Reranker:
         )
 
         min_relevance = settings.retrieval_min_relevance
-
         grounded = []
 
         for chunk, logit in ranked:
-            relevance = _sigmoid(float(logit))
+            raw_logit = float(logit)
+            relevance = _sigmoid(raw_logit)
+            kept = relevance >= min_relevance
 
-            if relevance < min_relevance:
-                continue
+            # Cross-encoder logits are ranking scores, not calibrated
+            # probabilities. The sigmoid is monotonic, but its output must
+            # not be interpreted as a probability of relevance.
+            logger.debug(
+                (
+                    "Cross-encoder candidate chunk_id=%d pages=%s-%s "
+                    "raw_logit=%.6f sigmoid_score=%.6f "
+                    "threshold=%.6f kept=%s"
+                ),
+                chunk.chunk_id,
+                chunk.page_start,
+                chunk.page_end,
+                raw_logit,
+                relevance,
+                min_relevance,
+                kept,
+            )
 
-            grounded.append(
-                replace(chunk, score=relevance)
+            if kept:
+                grounded.append(replace(chunk, score=relevance))
+
+        if ranked and not grounded:
+            logger.warning(
+                "Cross-encoder filtered all %d candidates at min_relevance=%.6f",
+                len(ranked),
+                min_relevance,
             )
 
         return grounded
@@ -213,6 +236,7 @@ def hybrid_retrieve_chunks(
         )
         rerank_limit = final_limit
 
+    started_at = time.perf_counter()
     rankings = [
         retriever.retrieve(
             db=db,
@@ -222,9 +246,12 @@ def hybrid_retrieve_chunks(
         )
         for retriever in retrievers
     ]
+    retriever_counts = [
+        f"{type(retriever).__name__}:{len(ranking)}"
+        for retriever, ranking in zip(retrievers, rankings)
+    ]
 
     fused = _rrf_fuse(rankings)
-
     candidates = [
         candidate.chunk
         for candidate in fused[:rerank_limit]
@@ -233,11 +260,32 @@ def hybrid_retrieve_chunks(
     if not candidates:
         # Nothing to rerank; the cross-encoder has nothing meaningful to
         # do. Skip the (expensive) empty forward pass.
+        logger.debug(
+            "Hybrid retrieval empty retrievers=%s fused=%d elapsed_ms=%.2f",
+            retriever_counts,
+            len(fused),
+            (time.perf_counter() - started_at) * 1000,
+        )
         return []
 
     reranked = get_reranker().rerank(
         query=query,
         chunks=candidates,
     )
+    results = reranked[:final_limit]
 
-    return reranked[:final_limit]
+    # Never log the raw query, passage text, or tenant identifiers here.
+    logger.debug(
+        (
+            "Hybrid retrieval complete retrievers=%s fused=%d "
+            "rerank_candidates=%d retained=%d final=%d elapsed_ms=%.2f"
+        ),
+        retriever_counts,
+        len(fused),
+        len(candidates),
+        len(reranked),
+        len(results),
+        (time.perf_counter() - started_at) * 1000,
+    )
+
+    return results

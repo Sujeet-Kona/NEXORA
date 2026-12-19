@@ -42,10 +42,21 @@ See [backup and restore](backup-restore.md) for the encrypted single-host backup
   entrypoint, creates a non-root system user `app`, sets `PYTHONUNBUFFERED=1`,
   `PYTHONDONTWRITEBYTECODE=1`, `STORAGE_PATH=/app/storage`, `chown`s the storage
   dir, and runs as `USER app`.
-- `EXPOSE 8000`; `HEALTHCHECK` hits `http://127.0.0.1:8000/health` every 30s
+- `EXPOSE 8000`; `HEALTHCHECK` hits `http://127.0.0.1:8000/readyz` every 30s
   (timeout 5s, start-period 60s, 3 retries).
 - `ENTRYPOINT ["./docker-entrypoint.sh"]`,
   `CMD ["uvicorn","backend.main:app","--host","0.0.0.0","--port","8000"]`.
+
+## API runtime hardening
+
+The API container runs with a minimal privilege set: `no-new-privileges`,
+all Linux capabilities dropped, and an init process for signal reaping.
+Its Compose stop grace period is 300 seconds to match the document worker and
+backup shutdown allowance. The image healthcheck uses `/readyz` (PostgreSQL
+and Qdrant readiness), while `/health` remains a liveness-only endpoint.
+Neither endpoint verifies that the external LLM provider is reachable or that
+a model can generate successfully; perform a live inference smoke test after
+deployment.
 
 ## Entrypoint behavior
 
@@ -236,7 +247,8 @@ docker compose -p nexora_verify --env-file .env.verify \
 
 # 4. Wait for health, then check
 docker compose -p nexora_verify -f docker-compose.prod.yml ps
-curl -fsS http://127.0.0.1:8000/health   # expect {"status":"ok"}
+curl -fsS http://127.0.0.1:8000/health   # liveness: {"status":"ok"}
+curl -fsS http://127.0.0.1:8000/readyz   # readiness: {"status":"ready"}
 
 # 5. Inspect logs for secrets / leaks (should show none)
 docker compose -p nexora_verify -f docker-compose.prod.yml logs api | grep -iE 'password|secret|token' || echo "no secrets in logs"

@@ -40,6 +40,12 @@ services:
       dockerfile: Dockerfile
     image: nexora-api:latest
     restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 300s
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,6 +53,7 @@ services:
         condition: service_healthy
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nexora}@postgres:5432/${POSTGRES_DB:-nexora}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432

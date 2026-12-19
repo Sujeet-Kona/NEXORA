@@ -1,4 +1,3 @@
-import json
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -45,11 +44,18 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
 
         if path == "/auth/login" and method == "POST":
             route.fulfill(
-                json={"access_token": "browser-access", "refresh_token": "browser-refresh"}
+                json={
+                    "access_token": "browser-access",
+                    "refresh_token": "browser-refresh",
+                },
             )
         elif path == "/auth/me":
             route.fulfill(
-                json={"id": 7, "full_name": "Browser Tester", "email": "browser@example.com"}
+                json={
+                    "id": 7,
+                    "full_name": "Browser Tester",
+                    "email": "browser@example.com",
+                },
             )
         elif path == "/organizations" and method == "GET":
             route.fulfill(json=organizations)
@@ -78,20 +84,29 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                 status=200,
                 content_type="text/event-stream",
                 body=(
-                    'event: token\\ndata: {"delta":"Answer grounded in demo.pdf."}\\n\\n'
-                    'event: done\\ndata: {"answer":"Answer grounded in demo.pdf.",'
+                    'event: token\ndata: {"delta":"Answer grounded in demo.pdf."}\n\n'
+                    'event: done\ndata: {"answer":"Answer grounded in demo.pdf.",'
                     '"sources":[{"citation_index":1,"document_id":21,'
                     '"document_name":"demo.pdf","chunk_id":34,"chunk_index":0,'
-                    '"page_start":1,"page_end":1,"score":0.95}]}\\n\\n'
+                    '"page_start":1,"page_end":1,"score":0.95}]}\n\n'
                 ),
             )
         elif path == "/organizations/11/documents/21/chunks/34":
-            route.fulfill(json={"chunk_index": 0, "page_start": 1, "page_end": 1,
-                                "text": "The source passage used for this answer."})
+            route.fulfill(
+                json={
+                    "chunk_index": 0,
+                    "page_start": 1,
+                    "page_end": 1,
+                    "text": "The source passage used for this answer.",
+                }
+            )
         elif path == "/auth/logout":
             route.fulfill(status=204, body="")
         else:
-            route.fulfill(status=404, json={"detail": f"Unexpected API request: {method} {path}"})
+            route.fulfill(
+                status=404,
+                json={"detail": f"Unexpected API request: {method} {path}"},
+            )
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()

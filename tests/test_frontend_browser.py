@@ -19,6 +19,13 @@ def frontend_server():
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(frontend_dir), **kwargs)
 
+        def translate_path(self, path):
+            # Match the production FastAPI mount: /static/<asset> is served
+            # from the frontend directory, while / serves index.html.
+            if path.startswith("/static/"):
+                path = path.removeprefix("/static")
+            return super().translate_path(path)
+
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

@@ -1,18 +1,23 @@
 # Deployment Readiness
 
-**Assessment date:** 2026-12-18  
+**Assessment date:** 2026-12-18
+**Branch under review:** `feat/frontend-production-integration`  
 **Scope:** current NEXORA codebase after final hardening, gap closure, evaluation
 updates, and documentation cleanup.
 
 ## 1. Executive status
 
-### Repository engineering baseline: VERIFIED
+### Previously verified integration baseline: PASS
 
-The application has a verified engineering baseline with automated tests,
-PostgreSQL migrations, tenant-scoped authorization, retrieval evaluation,
-security controls, document lifecycle recovery, and CI checks. The deployment
-repository now includes a production Compose stack with Qdrant readiness gating,
-loopback-only API publishing by default, and CI validation of Compose syntax.
+The integration baseline at PR #30 head `fd990ca02f9fe89efde8c479bec29bece0dfdc36`
+passed the recorded 721-test CI run and production ARM64/Compose smoke checks.
+
+### Current post-CI branch state: NOT YET VERIFIED
+
+The branch has since received additional Compose, frontend upload-progress,
+backup/restore, Caddy and regression-test changes. Those changes are present
+in source, but the previous CI run does not cover them. The current branch must
+not be called fully verified until the relevant tests and runtime drills pass.
 
 ### Public production deployment: NOT CLAIMED
 
@@ -29,40 +34,28 @@ availability, throughput, or scale that has not been measured.
 
 ### Automated test and CI baseline
 
-The latest PR CI verification for the durable document-lifecycle and
-deployment-readiness changes completed successfully:
+The latest recorded PR CI verification **before the post-CI hardening commits** completed successfully:
 
-- **706 tests passed**, with no failures, errors, or skips, in 142.99 seconds.
-- GitHub Actions run [50326702331](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50326702331)
-  (run #543) tested PR #28's merge commit
-  `30afdd01da59353f01356384f09dae267595d412`, which includes PR head
-  `2dba7162341b7bef5be23215fe349deedc0bc103`.
-- Run #543 built the production API image and booted the isolated production
-  Compose stack. PostgreSQL and Qdrant became healthy, the API `/health`
-  endpoint passed, and in-container Alembic reported
-  `a4b5c6d7e8f9 (head)`.
-- The run also passed Qdrant service readiness, production Compose
-  configuration validation, PostgreSQL migrations, `pip-audit`
-  (`No known vulnerabilities found`), backend byte-compilation, and the
-  full pytest suite. The `pytest-results` artifact uploaded successfully.
-- The PostgreSQL + real-Qdrant integration tests exercised generation
-  upsert/query/delete/count operations, including the delayed-upsert lifecycle
-  regression coverage.
+- **721 tests passed** in 116.35 seconds, with no reported failures.
+- GitHub Actions run [50356896607](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50356896607)
+  (run #594) tested PR #30 head
+  `fd990ca02f9fe89efde8c479bec29bece0dfdc36`.
+- The run built the production API image on a native ARM64 runner.
+- The isolated production Compose stack booted successfully. PostgreSQL and
+  Qdrant became ready; API liveness and dependency readiness passed; packaged
+  frontend HTML, CSS, and JavaScript were served; and the Hugging Face model
+  cache volume passed its write-permission check.
+- PostgreSQL migrations, `pip-audit`, backend byte-compilation, Ruff lint,
+  and the full pytest suite passed.
+- The CI run verifies the repository's Compose stack in a clean GitHub-hosted
+  environment. It does not verify a real OCI VM, DNS/TLS, external LLM quota,
+  ARM64 model inference performance, backups/restores, or browser-driven
+  end-to-end user journeys.
 
-Additional local integration verification on **2026-11-07** used PostgreSQL 17
-and Qdrant 1.19.1 with the integration services running:
+### Changes after the last verified CI run
 
-- **590 tests passed**
-- **0 skipped**
-- **0 warnings**
-- Alembic migrations applied successfully to the isolated `nexora_test` database
-- backend byte-compilation passed
-- `pip-audit 2.10.1 -r requirements.txt`: **No known vulnerabilities found**
+The integration branch subsequently added project-scoped Compose containers, browser-visible upload progress, an encrypted backup script, an isolated restore script, a host Caddyfile, and static/shell-parse regression tests. These changes are present in the branch but are **not covered by run #594**. Do not treat the historical 721-test result as verification of the newer branch head until a new CI run completes. The backup/restore scripts have not been executed against a real Compose deployment, and no recovery drill is claimed.
 
-The local integration run is separate from the GitHub Actions baseline; the
-two test counts are not being conflated. CI runs the test stack through GitHub
-Actions. The live retrieval benchmark is not part of CI because it requires
-heavyweight embedding/reranker models and Qdrant.
 
 ### Live retrieval evaluation
 
@@ -125,13 +118,18 @@ Implemented controls include:
 
 These are known architecture boundaries rather than hidden defects:
 
-- Login throttling is per process. A multi-replica deployment needs shared rate
-  limiting if a global login limit is required.
+- Login, upload, and per-user RAG throttling are process-local for the single
+  API worker. The OpenRouter free-account guard is also process-local; OpenRouter
+  enforces its own account quota. Multi-worker or multi-replica deployments need
+  shared rate limiting rather than these in-memory guards.
 - Uploaded files use local filesystem storage. Multi-replica deployments need
   shared persistent storage or object storage.
-- Background ingestion uses FastAPI `BackgroundTasks`, not a durable queue.
-  Stale `PROCESSING` documents are recovered and can be retried, but a durable
-  queue would be preferable for large-scale production workloads.
+- Uploaded jobs are persisted as `PENDING` document rows and a bounded
+  database-polling dispatcher recovers expired leases and redispatches them
+  after process restart. Upload requests still use FastAPI `BackgroundTasks`
+  for immediate execution; the database poller is the recovery path, not an
+  external broker. Processing remains in the API process, so a separate worker
+  service/queue is still a future scaling option.
 - No universal production throughput or availability claim is made.
 
 ## 4. Reliability readiness
@@ -182,9 +180,9 @@ not substituted for the current retrieval benchmark.
 Before using NEXORA for real external traffic, the deployment should provide:
 
 1. `ENVIRONMENT=production` with a fresh strong `JWT_SECRET_KEY` supplied via an explicit production env file (never reuse the development `.env`).
-2. Secure PostgreSQL credentials and backups with a tested restore procedure.
+2. Secure PostgreSQL credentials, create encrypted backups, copy them off-host, and complete an isolated restore drill. Repository scripts now exist; the restore procedure remains unverified until executed.
 3. Persistent Qdrant storage and persistent document storage.
-4. TLS termination at a host reverse proxy; production Compose binds the API to `127.0.0.1` by default. Configure explicit CORS origins.
+4. TLS termination at the host Caddy reverse proxy (template: `deploy/Caddyfile`); production Compose binds the API to `127.0.0.1` by default. Configure DNS, firewall and explicit CORS origins.
 5. Shared rate limiting if multiple API replicas are deployed.
 6. Durable background-job infrastructure if ingestion volume requires it.
 7. Centralized logs/metrics/tracing and alerting.

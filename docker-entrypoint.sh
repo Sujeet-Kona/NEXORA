@@ -4,14 +4,14 @@ set -e
 # Wait for Postgres to accept connections before running migrations.
 # Only the exception class is logged, never the URL (it carries the password).
 python - <<'PY'
-import os
 import sys
 import time
 
 from sqlalchemy import create_engine
 
-url = os.environ["DATABASE_URL"]
-engine = create_engine(url)
+from backend.core.config import settings
+
+engine = create_engine(settings.resolved_database_url)
 
 for attempt in range(1, 31):
     try:

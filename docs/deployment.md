@@ -3,6 +3,15 @@
 This document covers how NEXORA is packaged and deployed, and the **verification
 status** of each part as of 2026-12-18.
 
+
+## Current integration verification (2026-12-18)
+
+The latest recorded PR #30 CI run at integration head `fd990ca02f9fe89efde8c479bec29bece0dfdc36` passed 721 tests and the production ARM64 image/Compose smoke, PostgreSQL/Qdrant readiness, migrations, frontend static assets, model-cache volume permission, Ruff lint, byte-compilation and `pip-audit`. See [workflow run #594](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50356896607). This is CI evidence only; it does **not** prove a live OCI deployment, browser E2E, target-VM model performance, off-host backup or a completed restore drill.
+
+The production Compose file uses project-scoped container names (no fixed `container_name`) so a separate `-p` project can be used for restore testing. Only the API port is published and it defaults to loopback.
+
+See [backup and restore](backup-restore.md) for the encrypted single-host backup and isolated restore scripts. A successful script invocation is not a completed disaster-recovery sign-off until the application-level checks are recorded.
+
 ## Packaging artifacts
 
 | File | Purpose |
@@ -56,8 +65,12 @@ status** of each part as of 2026-12-18.
   reverse proxy terminates TLS and forwards to `127.0.0.1:${API_PORT:-8000}`.
 
 **Required variables** (compose uses `:?` so it refuses to start without them):
-`POSTGRES_PASSWORD`, `JWT_SECRET_KEY`. `DATABASE_URL` is built from
-`POSTGRES_*`; `QDRANT_URL=http://qdrant:6333`; `OLLAMA_BASE_URL` defaults to
+`POSTGRES_PASSWORD`, `JWT_SECRET_KEY`. Compose passes PostgreSQL host, port,
+user, password and database to the API as separate `POSTGRES_*` variables.
+`DATABASE_URL` intentionally contains no password; application startup and
+Alembic construct the final SQLAlchemy URL with `URL.create()`, which safely
+escapes reserved characters in passwords. `QDRANT_URL=http://qdrant:6333`;
+`OLLAMA_BASE_URL` defaults to
 `http://host.docker.internal:11434` (Ollama runs on the Docker host);
 `OLLAMA_MODEL` defaults to `qwen3:8b`; `ENVIRONMENT` defaults to `production`.
 
@@ -114,6 +127,28 @@ docker compose --env-file /secure/path/prod.env \
 grep '^OLLAMA_BASE_URL=' /secure/path/prod.env
 ```
 
+
+## Zero-cost OpenRouter generation configuration
+
+For the free-router demo, set these values in the private production env file (do not put the key in Git):
+
+```dotenv
+LLM_PROVIDER=openai
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_MODEL=openrouter/free
+OPENAI_API_KEY=your-openrouter-key
+OPENAI_TIMEOUT=120
+OPENAI_MAX_TOKENS=512
+```
+
+The free router's available models, limits and availability can change. NEXORA must fail with a provider error when the selected route is unavailable; do not configure an automatic paid-provider fallback. OpenRouter receives the user question and retrieved document context. Use public or synthetic demo documents unless the provider's current data-handling terms are appropriate for the information being sent. This is not private, local-only inference.
+
+## Caddy reverse proxy
+
+The repository includes `deploy/Caddyfile` as a host-level reverse-proxy template. Point the domain's DNS A/AAAA records at the VM, install Caddy on the host, export `NEXORA_DOMAIN`, and run Caddy with that file. Caddy obtains and renews HTTPS certificates automatically when DNS and inbound TCP ports 80/443 are correctly configured.
+
+The API remains bound to `127.0.0.1:8000`; only Caddy should accept public HTTP/HTTPS traffic. If `API_PORT` changes, update the upstream in the Caddyfile. Do not expose PostgreSQL or Qdrant ports.
+
 ## Start the production stack
 
 Use an explicit production env file (see the **WARNING** above — a bare
@@ -143,7 +178,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 To skip migrations on start: pass `RUN_MIGRATIONS=false` to the `api` service.
 
-## Historical verification status (2026-09-28)
+## Historical local verification status (2026-09-28 — superseded for CI image/Compose smoke only)
 
 | Check | Command | Result |
 |-------|---------|--------|
@@ -227,23 +262,16 @@ and on pull requests:
 
 ## Recommended production architecture
 
-Keep NEXORA a **modular monolith**. A reasonable production topology:
+Keep NEXORA a **single-host modular monolith** for the current zero-cost demo:
 
-- **1..N stateless API replicas** behind a load balancer / reverse proxy
-  (TLS terminated at the proxy). Each replica lazily builds its own embedding /
-  Qdrant / LLM singletons, so horizontal scaling is safe.
-- **Managed or self-hosted PostgreSQL 17** with backups and a tested restore.
-- **Qdrant** (self-hosted or Qdrant Cloud with `QDRANT_API_KEY`), persistent
-  volume.
-- **Ollama** (or an OpenAI-compatible gateway) on a GPU host; set
-  `OLLAMA_BASE_URL` accordingly.
-- **Object storage** for uploads if you scale beyond a single shared volume
-  (only `local` storage is implemented today; a shared/persistent volume is
-  required for multi-replica).
+- One API service/worker behind the host Caddy reverse proxy.
+- PostgreSQL 17 and Qdrant 1.19.1 on the private Compose network with named persistent volumes.
+- Local document storage on the persistent API storage volume.
+- OpenRouter free-router inference or an explicitly configured local Ollama endpoint.
+- Encrypted backups copied off the VM, with an isolated restore drill.
 
-Caveats to resolve before real production traffic (see
-[deployment-readiness.md](deployment-readiness.md)): the login throttle is
-per-process (not shared across replicas), uploads use local disk storage, and
-CI's `pip-audit` check covers the pinned `requirements.txt` dependencies only;
-it does not scan the base image, operating-system packages, or the full deployed
-runtime environment.
+Do **not** scale this deployment to multiple API replicas yet. Login/upload/RAG throttles are process-local, document processing runs in the API process, and local document storage is not a shared object store. A multi-replica design requires a shared rate limiter, shared durable storage, and a separately operated worker/queue architecture with tested concurrency semantics.
+
+The current Compose file publishes only the API port, loopback-bound by default. Caddy is configured on the host using `deploy/Caddyfile`; only TCP 80/443 should be public, with SSH restricted to the operator's source IP. PostgreSQL and Qdrant must remain unpublished.
+
+Caveats before real production traffic: the backup/restore scripts are present but no restore drill is claimed; target-VM model performance, browser E2E, external-provider quota behavior and public deployment are not verified. CI's `pip-audit` covers pinned Python requirements, not the base image, OS packages or the entire deployed runtime.

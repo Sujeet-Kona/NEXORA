@@ -1,6 +1,4 @@
 ﻿from backend.db.models import (
-    Organization,
-    OrganizationMembership,
     OrganizationRole,
     User,
 )

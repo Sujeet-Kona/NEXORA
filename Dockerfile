@@ -30,12 +30,13 @@ WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
 COPY backend ./backend
+COPY frontend ./frontend
 COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 
 RUN chmod +x ./docker-entrypoint.sh \
-    && mkdir -p /app/storage \
+    && mkdir -p /app/storage /app/.cache/huggingface \
     && chown -R app:app /app
 
 USER app

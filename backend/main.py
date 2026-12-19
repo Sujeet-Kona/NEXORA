@@ -2,10 +2,13 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from backend.api.v1.router import router as api_router
 from backend.core.config import settings
@@ -18,6 +21,9 @@ from backend.core.middleware import (
 from backend.dependencies.database import get_session_factory
 from backend.services.document_processing_recovery import (
     recover_stale_processing_documents,
+)
+from backend.services.document_processing_dispatcher import (
+    document_processing_dispatch_loop,
 )
 from backend.repositories.document_lifecycle_repository import (
     reconcile_document_cleanup_jobs,
@@ -91,9 +97,21 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     cleanup_task = asyncio.create_task(
         _cleanup_reconciliation_loop(application)
     )
+    processing_stop_event = asyncio.Event()
+    processing_task = None
+    if settings.environment != "testing":
+        processing_task = asyncio.create_task(
+            document_processing_dispatch_loop(
+                application,
+                processing_stop_event,
+            )
+        )
     try:
         yield
     finally:
+        if processing_task is not None:
+            processing_stop_event.set()
+            await processing_task
         cleanup_task.cancel()
         try:
             await cleanup_task
@@ -161,4 +179,52 @@ def health_check():
     return {"status": "ok"}
 
 
+@app.get("/readyz")
+def readiness_check():
+    checks = {}
+
+    try:
+        session_factory_provider = app.dependency_overrides.get(
+            get_session_factory,
+            get_session_factory,
+        )
+        with session_factory_provider()() as db:
+            db.execute(text("SELECT 1"))
+        checks["postgres"] = "ok"
+    except Exception:
+        logger.exception("Readiness PostgreSQL check failed")
+        checks["postgres"] = "unavailable"
+
+    try:
+        get_qdrant_repository().client.get_collections()
+        checks["qdrant"] = "ok"
+    except Exception:
+        logger.exception("Readiness Qdrant check failed")
+        checks["qdrant"] = "unavailable"
+
+    if any(status != "ok" for status in checks.values()):
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "checks": checks},
+        )
+
+    return {"status": "ready", "checks": checks}
+
+
+
+
 app.include_router(api_router)
+
+
+# Serve the same-origin web client when its assets are packaged with the app.
+frontend_dir = Path(__file__).resolve().parent.parent / "frontend"
+if frontend_dir.is_dir():
+    @app.get("/", include_in_schema=False)
+    def frontend_index():
+        return FileResponse(frontend_dir / "index.html")
+
+    app.mount(
+        "/static",
+        StaticFiles(directory=frontend_dir),
+        name="frontend-static",
+    )

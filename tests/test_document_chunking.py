@@ -323,7 +323,6 @@ def test_known_corpus_document_chunk_count_reasonable():
     """Using the real benchmark-data leave_policy.docx, ensure chunking
     produces a finite, sensible number of chunks. This guards against a
     regression where a separator bug explodes the chunk count."""
-    from pathlib import Path
     from backend.evaluation.dataset import (
         BENCHMARK_DATA_DIR,
         DOCX_CONTENT_TYPE,
@@ -353,3 +352,23 @@ def test_known_corpus_document_chunk_count_reasonable():
     assert page_populated >= len(spans) // 2, (
         "Majority of spans must have page provenance attached"
     )
+
+
+def test_split_text_rejects_chunk_explosion(monkeypatch):
+    from backend.core.exceptions import DocumentExtractionError
+    from backend.services.document_chunking import MAX_DOCUMENT_CHUNKS
+
+    class ExplodingSplitter:
+        def __init__(self, **_kwargs):
+            pass
+
+        def split_text(self, _text):
+            return [f"chunk-{index}" for index in range(MAX_DOCUMENT_CHUNKS + 1)]
+
+    monkeypatch.setattr(
+        "backend.services.document_chunking.RecursiveCharacterTextSplitter",
+        ExplodingSplitter,
+    )
+
+    with pytest.raises(DocumentExtractionError, match="chunk limit"):
+        split_text("some document text")

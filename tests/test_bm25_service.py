@@ -152,7 +152,6 @@ def test_bm25_search_prefers_matching_chunk():
 
     db = FakeDB(chunks)
 
-    monkeypatch = None
     bm25_service._cache.clear()
 
     fake_model = FakeDocumentChunkModel

@@ -47,10 +47,15 @@ NEXORA API container
   +--> /app/storage + named persistent volume
 ```
 
-The API, PostgreSQL, Qdrant, and uploaded documents remain on the same VM.
-Only the LLM generation call leaves the VM. BGE-M3 embeddings and the
-cross-encoder reranker continue to run locally, so allocate the full free A1
-memory budget to this one host and expect CPU-bound inference latency.
+The API, PostgreSQL, Qdrant, and uploaded source files remain on the same VM.
+For each answer, the user's question and retrieved document passages are sent
+to OpenRouter as the LLM request context. This is external data processing,
+not private/local inference; use only public or synthetic demo documents unless
+the provider's data-handling terms are suitable. BGE-M3 embeddings and the
+cross-encoder reranker continue to run locally. Their Hugging Face cache is
+persisted in a dedicated Docker volume so container recreation does not force
+repeated model downloads. Allocate the full free A1 memory budget to this one
+host and expect CPU-bound inference latency.
 
 ## Free-tier guardrails
 
@@ -93,8 +98,9 @@ OpenRouter references:
 
 ## Configure NEXORA
 
-Clone the reviewed deployment branch after its pull request has passed CI and
-been merged. Keep secrets outside the repository:
+Clone the exact reviewed deployment branch/commit after its latest CI run has
+passed. A PR does not need to be merged to test a reviewed branch; never merge
+PRs or change their base without explicit approval. Keep secrets outside the repository:
 
 ```bash
 sudo install -d -m 700 /opt/nexora-secrets
@@ -181,7 +187,7 @@ Do not expose the API, PostgreSQL, or Qdrant ports directly.
 A successful container start is not the deployment sign-off. On the actual VM:
 
 1. Confirm all three containers are healthy/running.
-2. Confirm `GET /health` succeeds through HTTPS.
+2. Confirm `GET /health` (liveness) and `GET /readyz` (PostgreSQL/Qdrant readiness) succeed through HTTPS.
 3. Register/login and verify refresh-token rotation/logout.
 4. Upload a small PDF and DOCX; wait for processing to reach READY.
 5. Ask questions with evidence and verify returned citations/sources.
@@ -197,15 +203,21 @@ A successful container start is not the deployment sign-off. On the actual VM:
 ## Known limits
 
 - One VM, one API replica, one PostgreSQL instance, and one Qdrant node.
+- The Hugging Face model cache is persistent but is a redownloadable cache,
+  not a backup of source data.
 - Local document storage is persistent only because the Compose named volume
   lives on the VM's block volume. Losing the VM/volume without a backup loses
   uploaded documents.
-- The existing ingestion path uses FastAPI BackgroundTasks, not a durable
-  external queue. Recovery logic handles stale processing attempts, but this
-  is not a high-availability worker architecture.
+- Upload requests use FastAPI BackgroundTasks for immediate execution, while
+  persisted PENDING rows are recovered and redispatched by a bounded
+  database-polling worker in the API process. This is restart-recoverable but
+  not a separate worker service or high-availability queue.
 - Login throttling and BM25 cache are process-local.
-- OpenRouter free inference is rate-limited and dynamically routed; responses,
-  latency, and availability can vary.
+- The application throttles each user's RAG requests and uploads to 5/minute
+  per organization. When OpenRouter is configured, it also applies a
+  process-local 50/day guard; OpenRouter currently enforces 20/minute and
+  50/day for accounts without credit purchases. Model selection, response
+  quality, latency, and availability can vary. Recheck provider limits.
 - The local BGE-M3 and cross-encoder models are CPU-bound on a 2-OCPU A1 VM.
 - Backups, restore drills, monitoring, and load testing remain operator tasks.
 - Do not advertise this as a production SaaS or claim an SLA.

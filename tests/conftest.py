@@ -1,4 +1,7 @@
 ﻿import os
+
+# Disable the production polling worker in unit tests; dispatcher behavior is tested directly.
+os.environ["ENVIRONMENT"] = "testing"
 from uuid import uuid4
 
 import pytest
@@ -118,3 +121,20 @@ def client():
     finally:
         app.dependency_overrides.clear()
         Base.metadata.drop_all(bind=engine)
+
+
+@pytest.fixture(autouse=True)
+def reset_request_throttles():
+    from backend.services.request_throttle import (
+        openrouter_free_throttle,
+        query_throttle,
+        upload_throttle,
+    )
+
+    for throttle in (
+        openrouter_free_throttle,
+        query_throttle,
+        upload_throttle,
+    ):
+        throttle.clear()
+    yield

@@ -1,12 +1,13 @@
 ﻿from collections.abc import Callable
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from backend.core.config import settings
 from backend.core.exceptions import InvalidDocumentUploadError
 from backend.dependencies.auth import CurrentUser
+from backend.dependencies.organization_authorization import CurrentOrganizationMember
 from backend.dependencies.database import (
     get_db,
     get_session_factory,
@@ -14,14 +15,19 @@ from backend.dependencies.database import (
 from backend.dependencies.pagination import Pagination
 from backend.services.providers import get_qdrant_repository
 from backend.repositories.qdrant_repository import QdrantRepository
+from backend.repositories.document_chunk_repository import (
+    get_document_chunk_for_citation,
+)
 from backend.schemas.document import (
     DocumentCreate,
+    DocumentChunkPreviewResponse,
     DocumentResponse,
     DocumentStatusUpdate,
 )
 from backend.services.document_processing_worker import (
     process_document_background,
 )
+from backend.services.request_throttle import enforce_rate_limit, upload_throttle
 from backend.services.document_service import (
     create_document_service,
     delete_document_service,
@@ -95,6 +101,7 @@ async def upload_document(
         get_session_factory,
     ),
 ):
+    enforce_rate_limit(upload_throttle, f"{organization_id}:{current_user.id}")
     content = await _read_upload(file)
 
     document = upload_document_service(
@@ -134,6 +141,7 @@ async def upload_document_version(
         get_qdrant_repository,
     ),
 ):
+    enforce_rate_limit(upload_throttle, f"{organization_id}:{current_user.id}")
     content = await _read_upload(file)
 
     document = upload_document_version_service(
@@ -237,3 +245,33 @@ def delete_document(
     return Response(status_code=204)
 
 
+
+
+@router.get(
+    "/{organization_id}/documents/{document_id}/chunks/{chunk_id}",
+    response_model=DocumentChunkPreviewResponse,
+)
+def get_document_chunk_preview(
+    organization_id: int,
+    document_id: int,
+    chunk_id: int,
+    _member: CurrentOrganizationMember,
+    db: Session = Depends(get_db),
+):
+    chunk = get_document_chunk_for_citation(
+        db=db,
+        document_id=document_id,
+        organization_id=organization_id,
+        chunk_id=chunk_id,
+    )
+    if chunk is None:
+        raise HTTPException(status_code=404, detail="Document chunk not found")
+
+    return DocumentChunkPreviewResponse(
+        id=chunk.id,
+        document_id=chunk.document_id,
+        chunk_index=chunk.chunk_index,
+        page_start=chunk.page_start,
+        page_end=chunk.page_end,
+        text=chunk.text,
+    )

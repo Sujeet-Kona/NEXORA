@@ -1,7 +1,7 @@
 ﻿import pytest
 from uuid import UUID, uuid5
 
-from qdrant_client import QdrantClient, models
+from qdrant_client import QdrantClient
 
 from backend.core.config import settings
 from backend.core.exceptions import VectorStoreError

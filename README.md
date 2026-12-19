@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Sujeet-Kona/NEXORA/actions/workflows/ci.yml/badge.svg)](https://github.com/Sujeet-Kona/NEXORA/actions/workflows/ci.yml)
 
-**A multi-tenant retrieval-augmented generation platform** built as a FastAPI modular monolith. NEXORA ingests PDF and DOCX documents, retrieves evidence through lexical and dense search, and produces cited answers through a local LLM runtime. If retrieval does not return sufficient evidence, the system refuses before generation.
+**A multi-tenant retrieval-augmented generation platform** built as a FastAPI modular monolith. NEXORA ingests PDF and DOCX documents, retrieves evidence through lexical and dense search, and produces cited answers through a configurable LLM provider (local Ollama or an OpenAI-compatible external provider). If retrieval does not return sufficient evidence, the system refuses before generation.
 
 > **Scope:** NEXORA is a production-oriented engineering project, not a claim of a deployed or fully managed SaaS product. The retrieval metrics below apply only to the documented 16-document benchmark corpus; they are not production SLAs or universal answer-accuracy claims.
 
@@ -37,7 +37,7 @@ flowchart LR
     RRF --> RERANK[Cross-encoder reranking]
     RERANK --> GATE{Sufficient evidence?}
     GATE -->|No| REFUSE[Deterministic refusal]
-    GATE -->|Yes| LLM[Ollama LLM]
+    GATE -->|Yes| LLM[Configured LLM provider]
     LLM --> CITATIONS[Validated citations]
     CITATIONS --> SSE[SSE response]
 ~~~
@@ -52,7 +52,7 @@ flowchart LR
 | BGE-M3 | Query and document-chunk embeddings |
 | BM25 | Lexical retrieval |
 | Cross-encoder | Candidate relevance scoring and threshold filtering |
-| Ollama | Local answer generation after evidence checks |
+| Configured LLM provider | Ollama local inference or an OpenAI-compatible external provider after evidence checks |
 
 The core retrieval orchestration, rank fusion, authorization, lifecycle handling, and evaluation are implemented in the repository's Python services. The project uses langchain-text-splitters for text splitting; LangChain/LangGraph are not the core orchestration layer.
 
@@ -69,11 +69,11 @@ The core retrieval orchestration, rank fusion, authorization, lifecycle handling
 
 ### Document lifecycle and reliability
 
-Documents move through PENDING, PROCESSING, READY, and FAILED states. The API background worker uses attempt tokens and leases, generation-scoped SQL chunks/Qdrant vectors, readiness-gated promotion, and SQL active-generation retrieval. Only attempts with an explicitly expired lease are automatically recovered; lease-less legacy PROCESSING rows are not reclaimed from timestamps and require explicit administrative recovery. Abandoned staging generations are retained for later cleanup. PostgreSQL row locking protects processing claims and conflicting replacement/deletion operations. Tenant scope is enforced in PostgreSQL and Qdrant, and retrieved hits are hydrated from authoritative SQL state before text is exposed. The external index and SQL are not a distributed transaction; automatic abandoned-generation cleanup and durable deletion retries are not implemented.
+Documents move through PENDING, PROCESSING, READY, and FAILED states. The API background worker uses attempt tokens and leases, generation-scoped SQL chunks/Qdrant vectors, readiness-gated promotion, and SQL active-generation retrieval. Only attempts with an explicitly expired lease are automatically recovered; lease-less legacy PROCESSING rows are not reclaimed from timestamps and require explicit administrative recovery. Durable Qdrant write intents and cleanup jobs track abandoned or retired generations, and a startup plus periodic reconciler retries scoped, idempotent cleanup. PostgreSQL row locking protects processing claims and conflicting replacement/deletion operations. Tenant scope is enforced in PostgreSQL and Qdrant, and retrieved hits are hydrated from authoritative SQL state before text is exposed. The external index and SQL are not a distributed transaction; the write-intent expiry is bounded by the configured Qdrant request timeout plus a grace period, not by a guarantee against arbitrarily delayed server-side writes.
 
 Security controls include JWT access tokens, refresh-token rotation and revocation, JTI denylisting, Argon2 password hashing, login throttling, upload size/type/signature validation, guarded local file storage, static error responses, request IDs, and allowlisted audit details.
 
-**Consistency boundary:** PostgreSQL and Qdrant do not participate in a single distributed transaction. Legacy retrieval excludes chunks from documents that are not READY; generation retrieval intentionally may keep serving the previous active generation while a replacement is PROCESSING or FAILED. A process failure or delayed external write can still leave stale/orphan Qdrant state. Automatic generation cleanup and durable deletion-intent/retry are not implemented, so the implementation does not claim perfect cross-store consistency.
+**Consistency boundary:** PostgreSQL and Qdrant do not participate in a single distributed transaction. Legacy retrieval excludes chunks from documents that are not READY; generation retrieval intentionally may keep serving the previous active generation while a replacement is PROCESSING or FAILED. A process failure or delayed external write can still leave stale/orphan Qdrant state until reconciliation completes. Cleanup intents are durable and retryable, but cross-store consistency is eventual rather than a distributed atomic transaction.
 
 ## Live retrieval evaluation
 
@@ -109,6 +109,12 @@ leftover Qdrant points  = 0
 
 See [Evaluation](docs/evaluation.md) for methodology, reproduction steps, limitations, and historical results.
 
+## Web interface
+
+NEXORA includes a same-origin web workspace at `/`. It supports account registration and sign-in, organization selection and creation, PDF/DOCX uploads, document status visibility, streamed RAG chat, and retrieved-source metadata. The client uses the versioned API and keeps access/refresh tokens in page memory; reloading the page requires signing in again.
+
+The inference provider is deployment-configured. When OpenRouter or another external provider is selected, retrieved document passages are sent to that provider for answer generation. Use only public or synthetic demo documents unless the provider's data-handling terms are appropriate for the information being processed. The interface does not claim private/local inference when an external provider is configured.
+
 ## Technology
 
 | Area | Stack |
@@ -119,7 +125,7 @@ See [Evaluation](docs/evaluation.md) for methodology, reproduction steps, limita
 | Vector retrieval | Qdrant, BGE-M3 |
 | Lexical retrieval | BM25 / rank-bm25 |
 | Reranking | sentence-transformers cross-encoder |
-| Local inference | Ollama |
+| LLM inference | Ollama local runtime or configured OpenAI-compatible provider |
 | Documents | PyMuPDF, python-docx |
 | Testing / delivery | pytest, Docker, Docker Compose, GitHub Actions |
 

@@ -1,6 +1,4 @@
 from types import SimpleNamespace
-import pytest
-
 from backend.core.config import settings
 from backend.db.models import (
     DocumentGenerationWriteIntent,

@@ -14,7 +14,8 @@ Pagination: the user, member, and document **list** endpoints accept `limit`
 
 | Method | Path | Auth | Response |
 |--------|------|------|----------|
-| GET | `/health` | none | `200 {"status":"ok"}` (does not touch the DB) |
+| GET | `/health` | none | `200 {"status":"ok"}` (liveness only; does not touch dependencies) |
+| GET | `/readyz` | none | `200` when PostgreSQL and Qdrant respond; otherwise `503` with dependency status (readiness) |
 
 ## Auth
 
@@ -42,6 +43,7 @@ Pagination: the user, member, and document **list** endpoints accept `limit`
 
 | Method | Path | Auth | Request | Response |
 |--------|------|------|---------|----------|
+| GET | `/api/v1/organizations` | bearer | — | `200` caller's organizations (paginated, membership-scoped) |
 | POST | `/api/v1/organizations` | bearer | `{ name (1–255) }` | `201` `OrganizationResponse` (creator becomes owner) |
 | POST | `/api/v1/organizations/{id}/members` | org admin/owner | `{ user_id (>0), role }` | `201` `OrganizationMemberResponse` |
 | GET | `/api/v1/organizations/{id}/members` | org member | — | `200` list (paginated) |
@@ -61,9 +63,10 @@ All under `/api/v1/organizations/{id}/documents`.
 |--------|------|------|---------|----------|
 | POST | `/documents` | org member | `{ name (1–255) }` | `201` `DocumentResponse` (metadata only, status `pending`) |
 | POST | `/documents/upload` | org member | multipart file | `201` `DocumentResponse` (queued for background processing) |
-| POST | `/documents/{doc_id}/versions` | org admin/owner | multipart file | `201` `DocumentResponse` (purges old vectors/chunks, bumps version, reprocesses) |
+| POST | `/documents/{doc_id}/versions` | org admin/owner | multipart file | `201` `DocumentResponse` (stores a new version; prior active generation remains retrievable until promotion) |
 | GET | `/documents` | org member | — | `200` list (paginated) |
 | GET | `/documents/{doc_id}` | org member | — | `200` `DocumentResponse` |
+| GET | `/documents/{doc_id}/chunks/{chunk_id}` | org member | — | `200` active tenant-scoped source passage |
 | PATCH | `/documents/{doc_id}` | org admin/owner | `{ status }` | `200` `DocumentResponse` (lifecycle guard) |
 | DELETE | `/documents/{doc_id}` | org admin/owner | — | `204` (purges vectors + stored file) |
 

@@ -1,6 +1,17 @@
-from tests.document_processing_service_cases import *
+from unittest.mock import Mock
 
-from backend.repositories.document_repository import update_document_status
+from backend.db.models import DocumentStatus
+from backend.repositories.document_repository import (
+    create_document,
+    update_document_failure,
+    update_document_status,
+)
+from backend.services.document_processing_service import process_document
+from backend.services.organization_service import create_organization_service
+from tests.document_processing_service_cases import (
+    create_user,
+    make_extracted_document,
+)
 
 
 def test_reprocessing_clears_previous_failure_reason(

@@ -10,6 +10,7 @@ in NEXORA today, with where each lives in the code.
 | Password storage | Argon2 (`pwdlib` recommended) | Implemented |
 | Login timing | Constant-time (always one Argon2 verify, dummy hash for unknown users) | Implemented |
 | Brute force | Per-email in-process throttle → 429 + `Retry-After` | Implemented |
+| Expensive endpoints | Bounded per-user/org upload and RAG throttles; OpenRouter daily guard | Implemented, process-local |
 | Access tokens | JWT HS256, `exp` required, 30-min default | Implemented |
 | Refresh tokens | Random 32-byte, stored as SHA-256, rotated + revocable, 30-day default | Implemented |
 | JWT secret strength | Prod startup rejects <32 chars or known-weak secrets | Implemented |
@@ -148,6 +149,5 @@ See [multi-tenancy.md](multi-tenancy.md).
   replica independently (an attacker spreading attempts across replicas gets a
   higher combined budget). A shared store (e.g. Redis) would be needed for a
   global limit — deliberately out of scope for the modular monolith.
-- No rate limiting beyond login throttling (e.g. per-IP API rate limits) is
-  implemented.
+- Upload and RAG request throttles plus the OpenRouter daily guard are also implemented, but they are bounded and process-local. They are suitable only for the documented single-worker demo; multiple workers/replicas require a shared rate-limit store. These are not global per-IP limits.
 - CI runs `pip-audit -r requirements.txt` against the pinned production requirements. This does not cover every transitive runtime/image or deployment risk, and it is not a complete security assessment.

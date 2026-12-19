@@ -284,9 +284,20 @@ def test_parallel_unauthorized_requests_share_one_refresh_rotation(frontend_serv
             page.wait_for_function(
                 "() => document.querySelector('#context-org')?.textContent === 'Browser Demo'"
             )
-            page.locator("#document-list").get_by_text(
+            page.wait_for_function(
+                "() => document.querySelector('#document-list')?.textContent.includes('No documents yet.') "
+                "|| Boolean(document.querySelector('#auth-error')?.textContent.trim())"
+            )
+            assert page.locator("#document-list").get_by_text(
                 "No documents yet.", exact=False
-            ).wait_for(state="attached")
+            ).count() == 1, (
+                "Workspace bootstrap did not finish loading the empty document list. "
+                f"App visible: {page.locator('#app-shell').is_visible()}; "
+                f"auth error: {page.locator('#auth-error').text_content()!r}; "
+                f"toast: {page.locator('#toast').text_content()!r}; "
+                f"refresh calls: {refresh_calls[0]}; "
+                f"protected requests: {protected_requests!r}"
+            )
             assert page.locator("#app-shell").is_visible()
             assert refresh_calls[0] == 1
             assert protected_requests == {"documents": 2, "members": 2}

@@ -2,7 +2,7 @@
 
 **Assessment date:** 2026-12-19
 **Branch under review:** `feat/frontend-production-integration`  
-**Verified head:** `f771570dd90670064da2e569248d1770cc979190`
+**Verified head:** `cc1bedcf1269a9e67cfdd6d072e23f66cf329b6b`
 **Scope:** repository integration, automated verification, and remaining live
 deployment/operations work.
 
@@ -10,8 +10,8 @@ deployment/operations work.
 
 ### Repository integration CI: PASS
 
-PR #30 integration head `f771570dd90670064da2e569248d1770cc979190`
-passed GitHub Actions run [#50505361442](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50505361442).
+PR #30 integration head `cc1bedcf1269a9e67cfdd6d072e23f66cf329b6b`
+passed GitHub Actions run [#50507726839](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50507726839).
 
 ### Public production deployment: NOT CLAIMED
 
@@ -49,9 +49,11 @@ availability, throughput, recovery time, or scale that has not been measured.
 
 The latest PR #30 integration run completed successfully:
 
-- **737 tests passed** in 140.76 seconds, with no reported failures.
-- GitHub Actions run [50505361442](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50505361442)
-  tested exact head `f771570dd90670064da2e569248d1770cc979190`.
+- **737 tests passed** in 149.51 seconds, with no reported failures.
+- GitHub Actions run [50507726839](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50507726839)
+  tested exact head `cc1bedcf1269a9e67cfdd6d072e23f66cf329b6b`.
+- The preceding backup recovery change at `797d40e99a57eecac37b6dcdd8b9e94696d38f43`
+  also passed CI run [50507691264](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50507691264).
 - The production API image built successfully on a native ARM64 runner.
 - The isolated production Compose stack booted successfully. PostgreSQL and
   Qdrant became ready; API liveness and dependency readiness passed; packaged
@@ -69,7 +71,7 @@ The latest PR #30 integration run completed successfully:
 
 ### Remaining operational verification
 
-The backup/restore scripts have not been executed against a real deployment.
+The backup/restore scripts have not been executed against a real deployment. The backup script currently has shell-syntax and static contract checks; automated mocked success/failure-path coverage is still required.
 No off-host backup, isolated restore drill, target-VM performance measurement,
 public DNS/TLS check, or live OCI application journey is claimed. The live
 retrieval benchmark must also be rerun after reindexing with the repeated-source

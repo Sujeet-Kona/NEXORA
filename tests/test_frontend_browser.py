@@ -113,7 +113,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
         page = browser.new_page()
         page.route("**/api/v1/**", api_mock)
         try:
-            page.goto(frontend_server, wait_until="networkidle")
+            page.goto(frontend_server, wait_until="domcontentloaded")
             page.get_by_label("Email address").fill("browser@example.com")
             page.get_by_label("Password").fill("StrongPass123!")
             page.get_by_role("button", name="Continue").click()
@@ -122,7 +122,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.get_by_role("button", name="Create workspace").click()
             page.get_by_label("Workspace name").fill("Browser Demo")
             page.get_by_role("button", name="Create workspace").last.click()
-            page.get_by_text("Browser Demo", exact=False).wait_for()
+            page.locator("#context-org").get_by_text("Browser Demo").wait_for()
 
             page.get_by_role("button", name="Knowledge library").click()
             page.locator("#file-input").set_input_files(

@@ -6,17 +6,59 @@ status** of each part as of 2026-12-19.
 
 ## Current integration verification (2026-12-19)
 
-The latest PR #30 integration head `b4d53a7991f6897b072a199ef73257ddd891e23d`
-passed GitHub Actions run [#50501784944](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50501784944):
-**726 tests passed**; Ruff lint and `pip-audit` passed; the production Compose
-stack passed API health/readiness and frontend asset smoke checks; PostgreSQL
-migrations completed; and the production API image built successfully on a
-native ARM64 runner. The Playwright browser journey also passed through login,
-workspace creation, upload, streamed answer, citation preview, and logout.
+The latest PR #30 integration head `f771570dd90670064da2e569248d1770cc979190`
+passed GitHub Actions run [#50505361442](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50505361442):
+**737 tests passed** in 140.76 seconds; Ruff lint and `pip-audit` passed; the
+production Compose stack passed API health/readiness and frontend asset smoke
+checks; PostgreSQL migrations completed; and the production API image built
+successfully on a native ARM64 runner. The Playwright journey also covered
+login, workspace creation, upload, completed and interrupted answer streams,
+citation preview, mobile workspace navigation, accessible sign-out, and logout.
 
 This is repository/CI evidence only. It does **not** prove a live OCI
 deployment, target-VM model performance, external-provider quota behavior,
 off-host backup, or a completed isolated restore drill.
+
+## OCI Always Free target sizing (checked 2026-12-19)
+
+Oracle's current Always Free allowance for `VM.Standard.A1.Flex` is the first
+1,500 OCPU-hours and 9,000 GB-hours per month, equivalent to **2 OCPUs and
+12 GB RAM for one continuously running VM**. Do not plan this deployment around
+the older 4-OCPU/24-GB figures sometimes quoted in tutorials.
+
+The published Always Free storage allowance includes **200 GB total block
+volume** (boot and attached volumes combined) and **20 GB Object Storage** with
+50,000 Object Storage API requests per month. Object Storage is the intended
+destination for encrypted off-host backups, subject to those quotas.
+
+Important region and capacity constraints:
+
+- Always Free A1 compute and Always Free block volumes must be provisioned in
+  the tenancy's home region.
+- The home region cannot be changed after the tenancy is provisioned.
+- Oracle warns that A1 capacity can be temporarily unavailable; an
+  out-of-host-capacity error may require trying another availability domain or
+  waiting. It does not guarantee capacity in either Indian region.
+- Oracle lists Hyderabad (`ap-hyderabad-1`) and Mumbai (`ap-mumbai-1`) as
+  Indian regions. Choose the home region before account creation.
+- Account verification may require a phone number and a credit card.
+
+For this 2-OCPU/12-GB target, use the OpenRouter free route for LLM generation
+rather than running the default 8B Ollama model locally. Keep BGE-M3 embeddings
+and the cross-encoder local only if measured memory and latency are acceptable
+on the actual VM. This has not yet been verified. OpenRouter receives retrieved
+document passages; use only public or synthetic demo documents unless its
+current data-handling terms are suitable.
+
+Official references:
+- [Always Free resource limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+- [OCI home-region rules](https://docs.oracle.com/en-us/iaas/Content/Identity/Tasks/managingregions.htm)
+- [OCI regions and availability domains](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/regions.htm)
+- [Oracle Cloud Free Tier](https://www.oracle.com/cloud/free/)
+
+No OCI VM, DNS record, or public deployment is claimed until the account owner
+creates the tenancy, chooses its home region, and provisions the Always Free
+resources.
 
 The production Compose file uses project-scoped container names (no fixed `container_name`) so a separate `-p` project can be used for restore testing. Only the API port is published and it defaults to loopback.
 
@@ -40,8 +82,9 @@ See [backup and restore](backup-restore.md) for the encrypted single-host backup
   into a virtualenv at `/opt/venv`.
 - **Runtime** stage copies the venv + `backend` + `alembic` + `alembic.ini` +
   entrypoint, creates a non-root system user `app`, sets `PYTHONUNBUFFERED=1`,
-  `PYTHONDONTWRITEBYTECODE=1`, `STORAGE_PATH=/app/storage`, `chown`s the storage
-  dir, and runs as `USER app`.
+  `PYTHONDONTWRITEBYTECODE=1`, `STORAGE_PATH=/app/storage`, and
+  `HF_HOME=/app/.cache/huggingface`; creates and `chown`s both writable
+  directories, and runs as `USER app`.
 - `EXPOSE 8000`; `HEALTHCHECK` hits `http://127.0.0.1:8000/readyz` every 30s
   (timeout 5s, start-period 60s, 3 retries).
 - `ENTRYPOINT ["./docker-entrypoint.sh"]`,
@@ -80,9 +123,10 @@ deployment.
   before startup recovery touches the vector store.
 - **api** — `build: .`, image `nexora-api:latest`, `depends_on` postgres
   (`service_healthy`) and qdrant (`service_healthy`), `restart: unless-stopped`,
-  `extra_hosts: host.docker.internal:host-gateway`, ports
-  `${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000`, named volume
-  `api_storage`. The default loopback bind prevents direct public access; a host
+  `extra_hosts: host.docker.internal:host-gateway`, `init: true`,
+  `no-new-privileges`, all Linux capabilities dropped, a 300-second stop grace
+  period, ports `${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000`, and
+  named volume `api_storage`. The default loopback bind prevents direct public access; a host
   reverse proxy terminates TLS and forwards to `127.0.0.1:${API_PORT:-8000}`.
 
 **Required variables** (compose uses `:?` so it refuses to start without them):

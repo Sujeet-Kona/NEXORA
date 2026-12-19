@@ -2,7 +2,7 @@
 
 **Assessment date:** 2026-12-19
 **Branch under review:** `feat/frontend-production-integration`  
-**Verified head:** `b4d53a7991f6897b072a199ef73257ddd891e23d`
+**Verified head:** `f771570dd90670064da2e569248d1770cc979190`
 **Scope:** repository integration, automated verification, and remaining live
 deployment/operations work.
 
@@ -10,8 +10,8 @@ deployment/operations work.
 
 ### Repository integration CI: PASS
 
-PR #30 integration head `b4d53a7991f6897b072a199ef73257ddd891e23d`
-passed GitHub Actions run [#50501784944](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50501784944).
+PR #30 integration head `f771570dd90670064da2e569248d1770cc979190`
+passed GitHub Actions run [#50505361442](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50505361442).
 
 ### Public production deployment: NOT CLAIMED
 
@@ -20,6 +20,25 @@ deployed or fully managed production SaaS. A real deployment still requires
 cloud infrastructure, DNS/TLS, production secrets, live-provider verification,
 target-VM capacity testing, off-host backups, an isolated restore drill, and
 operational monitoring.
+
+### OCI Always Free target constraints (checked 2026-12-19)
+
+The current Oracle Always Free A1 allowance is equivalent to **2 OCPUs / 12 GB
+RAM** for one continuously running VM, not 4 OCPUs / 24 GB. Always Free also
+includes 200 GB total block volume and 20 GB Object Storage (50,000 requests
+per month). A1 compute and Always Free block volumes are home-region-bound;
+the home region cannot be changed after tenancy creation. A1 capacity can be
+temporarily unavailable.
+
+The deployment target is therefore one A1 VM using the OpenRouter free route
+for LLM generation. Local BGE-M3 and cross-encoder memory/latency must be
+measured on the actual VM before sign-off. The external provider receives
+retrieved passages; only public or synthetic demo documents should be used
+unless its data-handling terms are suitable.
+
+See the official [Always Free limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+and [home-region rules](https://docs.oracle.com/en-us/iaas/Content/Identity/Tasks/managingregions.htm).
+No tenancy or VM has been provisioned for this deployment yet.
 
 That distinction is deliberate. The repository does not claim traffic,
 availability, throughput, recovery time, or scale that has not been measured.
@@ -30,9 +49,9 @@ availability, throughput, recovery time, or scale that has not been measured.
 
 The latest PR #30 integration run completed successfully:
 
-- **726 tests passed** in 136.48 seconds, with no reported failures.
-- GitHub Actions run [50501784944](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50501784944)
-  tested exact head `b4d53a7991f6897b072a199ef73257ddd891e23d`.
+- **737 tests passed** in 140.76 seconds, with no reported failures.
+- GitHub Actions run [50505361442](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50505361442)
+  tested exact head `f771570dd90670064da2e569248d1770cc979190`.
 - The production API image built successfully on a native ARM64 runner.
 - The isolated production Compose stack booted successfully. PostgreSQL and
   Qdrant became ready; API liveness and dependency readiness passed; packaged
@@ -41,7 +60,8 @@ The latest PR #30 integration run completed successfully:
 - PostgreSQL migrations, `pip-audit`, backend byte-compilation, Ruff lint,
   and the full pytest suite passed.
 - The Playwright browser journey passed login, workspace creation, document
-  upload, streamed answer, citation passage preview, and logout.
+  upload, complete and interrupted answer streams, citation passage preview,
+  mobile workspace navigation, accessible sign-out, and logout.
 - The CI run verifies the repository's Compose stack in a clean GitHub-hosted
   environment. It does not verify a real OCI VM, DNS/TLS, external LLM quota,
   ARM64 model inference performance, off-host backups, or a completed restore
@@ -56,18 +76,18 @@ retrieval benchmark must also be rerun after reindexing with the repeated-source
 chunk preservation fix before the published 220-chunk result is treated as current.
 
 
-### Live retrieval evaluation
+### Last measured live retrieval evaluation baseline (before chunker correction)
 
-The current live benchmark uses the production document-processing path and
-reports:
+The last measured benchmark used the production document-processing path and
+reported:
 
 - 16 benchmark documents
-- 220 processed chunks
+- 220 processed chunks (pre repeated-passage preservation correction)
 - 60 evaluation questions
 - BM25, dense retrieval, RRF, cross-encoder reranking, and full hybrid variants
 - cleanup verification after the run
 
-Current headline result:
+Last measured headline result (not revalidated after the chunker correction):
 
 | Configuration | Recall@1 | Recall@5 | Recall@10 | Precision@10 | MRR |
 |---|---:|---:|---:|---:|---:|
@@ -82,7 +102,7 @@ aggregate retrieval metrics over RRF.
 
 ### Cleanup verification
 
-The completed live benchmark reported zero leftovers for:
+The last measured live benchmark reported zero leftovers for:
 
 - benchmark documents
 - benchmark chunks
@@ -179,7 +199,7 @@ not substituted for the current retrieval benchmark.
 Before using NEXORA for real external traffic, the deployment should provide:
 
 1. `ENVIRONMENT=production` with a fresh strong `JWT_SECRET_KEY` supplied via an explicit production env file (never reuse the development `.env`).
-2. Secure PostgreSQL credentials, create encrypted backups, copy them off-host, and complete an isolated restore drill. Repository scripts now exist; the restore procedure remains unverified until executed.
+2. Secure PostgreSQL credentials, create encrypted backups, copy them to the Always Free Object Storage allowance (within its quota), and complete an isolated restore drill. Repository scripts now exist; the restore procedure remains unverified until executed.
 3. Persistent Qdrant storage and persistent document storage.
 4. TLS termination at the host Caddy reverse proxy (template: `deploy/Caddyfile`); production Compose binds the API to `127.0.0.1` by default. Configure DNS, firewall and explicit CORS origins.
 5. Shared rate limiting if multiple API replicas are deployed.

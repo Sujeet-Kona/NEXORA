@@ -1,12 +1,22 @@
 # Deployment
 
 This document covers how NEXORA is packaged and deployed, and the **verification
-status** of each part as of 2026-12-18.
+status** of each part as of 2026-12-19.
 
 
-## Current integration verification (2026-12-18)
+## Current integration verification (2026-12-19)
 
-The latest recorded PR #30 CI run at integration head `fd990ca02f9fe89efde8c479bec29bece0dfdc36` passed 721 tests and the production ARM64 image/Compose smoke, PostgreSQL/Qdrant readiness, migrations, frontend static assets, model-cache volume permission, Ruff lint, byte-compilation and `pip-audit`. See [workflow run #594](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50356896607). This is CI evidence only; it does **not** prove a live OCI deployment, browser E2E, target-VM model performance, off-host backup or a completed restore drill.
+The latest PR #30 integration head `b4d53a7991f6897b072a199ef73257ddd891e23d`
+passed GitHub Actions run [#50501784944](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50501784944):
+**726 tests passed**; Ruff lint and `pip-audit` passed; the production Compose
+stack passed API health/readiness and frontend asset smoke checks; PostgreSQL
+migrations completed; and the production API image built successfully on a
+native ARM64 runner. The Playwright browser journey also passed through login,
+workspace creation, upload, streamed answer, citation preview, and logout.
+
+This is repository/CI evidence only. It does **not** prove a live OCI
+deployment, target-VM model performance, external-provider quota behavior,
+off-host backup, or a completed isolated restore drill.
 
 The production Compose file uses project-scoped container names (no fixed `container_name`) so a separate `-p` project can be used for restore testing. Only the API port is published and it defaults to loopback.
 
@@ -21,7 +31,7 @@ See [backup and restore](backup-restore.md) for the encrypted single-host backup
 | `docker-compose.prod.yml` | Wires API + `postgres:17` + `qdrant:v1.19.1` with named volumes. |
 | `docker-compose.yml` | Dev-only: Postgres + Qdrant (no API). |
 | `.dockerignore` | Keeps `.git`, `.venv`, `.env`, tests, caches, and `*.md` out of the image. |
-| `.github/workflows/ci.yml` | CI: PostgreSQL 17 + Qdrant services, Qdrant readiness, production Compose syntax validation, migrations, `pip-audit`, compileall, `pytest -q`. |
+| `.github/workflows/ci.yml` | CI: PostgreSQL 17 + Qdrant services, production Compose build/start/readiness and frontend smoke, migrations, `pip-audit`, compileall, Ruff, Playwright browser E2E, pytest, and native ARM64 image build. |
 
 ## The API image
 
@@ -198,8 +208,9 @@ offline and passed, and the required-variable guards (`POSTGRES_PASSWORD`,
 Docker is now available for local development: the PostgreSQL 17 and Qdrant
 1.19.1 development containers have been started and their health checks passed.
 The production Docker image build and isolated `docker-compose.prod.yml` stack
-have **not yet been verified**; complete the smoke-test procedure below before
-claiming production-container verification.
+had **not yet been verified at that historical checkpoint**. This was
+superseded by the successful production Compose smoke and ARM64 image build in
+CI run [#50501784944](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50501784944).
 
 ### Exact commands to finish Docker verification
 
@@ -255,10 +266,12 @@ and on pull requests:
   CI-only insecure `JWT_SECRET_KEY`, `JWT_ALGORITHM=HS256`,
   `STORAGE_BACKEND=local`, `STORAGE_PATH=storage`. `ENVIRONMENT` is **not** set
   (so it defaults to development and prod fail-fast is not triggered).
-- Steps: checkout → setup-python 3.12 (pip cache) → install deps → validate
-  production Compose syntax with throwaway credentials → `alembic upgrade head`
-  → `pip-audit -r requirements.txt` → `python -m compileall -q backend` →
-  `pytest -q` with JUnit report upload.
+- Steps: checkout → setup-python 3.12 → install deps and Chromium → wait for
+  Qdrant → validate production Compose → build/start an isolated production
+  Compose stack and check health/readiness/frontend assets/model-cache
+  permissions → apply migrations → `pip-audit -r requirements.txt` →
+  `python -m compileall -q backend` → Ruff → Playwright-enabled `pytest -q`
+  with JUnit report upload. A separate native ARM64 runner builds the API image.
 
 ## Recommended production architecture
 
@@ -274,4 +287,4 @@ Do **not** scale this deployment to multiple API replicas yet. Login/upload/RAG 
 
 The current Compose file publishes only the API port, loopback-bound by default. Caddy is configured on the host using `deploy/Caddyfile`; only TCP 80/443 should be public, with SSH restricted to the operator's source IP. PostgreSQL and Qdrant must remain unpublished.
 
-Caveats before real production traffic: the backup/restore scripts are present but no restore drill is claimed; target-VM model performance, browser E2E, external-provider quota behavior and public deployment are not verified. CI's `pip-audit` covers pinned Python requirements, not the base image, OS packages or the entire deployed runtime.
+Caveats before real production traffic: the backup/restore scripts are present but no isolated restore drill is claimed; target-VM model performance, external-provider quota behavior and public deployment are not verified. Browser E2E is now verified in GitHub Actions, not against a live OCI deployment. CI's `pip-audit` covers pinned Python requirements, not the base image, OS packages or the entire deployed runtime.

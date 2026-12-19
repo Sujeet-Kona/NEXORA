@@ -219,3 +219,74 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.locator("#auth-screen").wait_for(state="visible")
         finally:
             browser.close()
+
+def test_parallel_unauthorized_requests_share_one_refresh_rotation(frontend_server):
+    refresh_calls = [0]
+    protected_requests = {"documents": 0, "members": 0}
+
+    def api_mock(route):
+        request = route.request
+        path = urlsplit(request.url).path.removeprefix("/api/v1").rstrip("/")
+        method = request.method
+
+        if path == "/auth/login" and method == "POST":
+            route.fulfill(
+                json={
+                    "access_token": "browser-access",
+                    "refresh_token": "browser-refresh",
+                }
+            )
+        elif path == "/auth/me":
+            route.fulfill(
+                json={
+                    "id": 7,
+                    "full_name": "Refresh Tester",
+                    "email": "refresh@example.com",
+                }
+            )
+        elif path == "/organizations" and method == "GET":
+            route.fulfill(json=[{"id": 11, "name": "Browser Demo"}])
+        elif path == "/auth/refresh" and method == "POST":
+            refresh_calls[0] += 1
+            route.fulfill(
+                json={
+                    "access_token": "refreshed-access",
+                    "refresh_token": "refreshed-refresh",
+                }
+            )
+        elif path == "/organizations/11/documents" and method == "GET":
+            protected_requests["documents"] += 1
+            if request.headers.get("authorization") == "Bearer browser-access":
+                route.fulfill(status=401, json={"detail": "Expired access token"})
+            else:
+                route.fulfill(json=[])
+        elif path == "/organizations/11/members" and method == "GET":
+            protected_requests["members"] += 1
+            if request.headers.get("authorization") == "Bearer browser-access":
+                route.fulfill(status=401, json={"detail": "Expired access token"})
+            else:
+                route.fulfill(json=[{"user_id": 7, "role": "owner"}])
+        else:
+            route.fulfill(
+                status=404,
+                json={"detail": f"Unexpected API request: {method} {path}"},
+            )
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.route("**/api/v1/**", api_mock)
+        try:
+            page.goto(frontend_server, wait_until="domcontentloaded")
+            page.get_by_label("Email address").fill("refresh@example.com")
+            page.get_by_label("Password").fill("StrongPass123!")
+            page.get_by_role("button", name="Continue").click()
+            page.wait_for_function(
+                "() => document.querySelector('#context-org')?.textContent === 'Browser Demo'"
+            )
+            assert page.locator("#app-shell").is_visible()
+            assert refresh_calls[0] == 1
+            assert protected_requests == {"documents": 2, "members": 2}
+        finally:
+            browser.close()
+

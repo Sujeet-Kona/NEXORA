@@ -47,7 +47,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
 
     def api_mock(route):
         request = route.request
-        path = urlsplit(request.url).path.removeprefix("/api/v1")
+        path = urlsplit(request.url).path.rstrip("/")
         method = request.method
 
         if path == "/auth/login" and method == "POST":
@@ -57,7 +57,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                     "refresh_token": "browser-refresh",
                 },
             )
-        elif path == "/auth/me":
+        elif path.endswith("/auth/me"):
             route.fulfill(
                 json={
                     "id": 7,
@@ -65,16 +65,16 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                     "email": "browser@example.com",
                 },
             )
-        elif path.rstrip("/") == "/organizations" and method == "GET":
+        elif path.endswith("/organizations") and method == "GET":
             route.fulfill(json=list(organizations))
-        elif path.rstrip("/") == "/organizations" and method == "POST":
+        elif path.endswith("/organizations") and method == "POST":
             organizations[:] = [{"id": 11, "name": "Browser Demo"}]
             route.fulfill(json=organizations[0], status=201)
-        elif path == "/organizations/11/members":
+        elif path.endswith("/organizations/11/members"):
             route.fulfill(json=[{"user_id": 7, "role": "owner"}])
-        elif path == "/organizations/11/documents" and method == "GET":
+        elif path.endswith("/organizations/11/documents") and method == "GET":
             route.fulfill(json=documents)
-        elif path == "/organizations/11/documents/upload" and method == "POST":
+        elif path.endswith("/organizations/11/documents/upload") and method == "POST":
             uploaded.append(request.headers.get("content-type", ""))
             documents[:] = [
                 {
@@ -87,7 +87,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                 }
             ]
             route.fulfill(json=documents[0], status=201)
-        elif path == "/organizations/11/query/stream":
+        elif path.endswith("/organizations/11/query/stream"):
             route.fulfill(
                 status=200,
                 content_type="text/event-stream",
@@ -99,7 +99,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                     '"page_start":1,"page_end":1,"score":0.95}]}\n\n'
                 ),
             )
-        elif path == "/organizations/11/documents/21/chunks/34":
+        elif path.endswith("/organizations/11/documents/21/chunks/34"):
             route.fulfill(
                 json={
                     "chunk_index": 0,
@@ -108,7 +108,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                     "text": "The source passage used for this answer.",
                 }
             )
-        elif path == "/auth/logout":
+        elif path.endswith("/auth/logout"):
             route.fulfill(status=204, body="")
         else:
             route.fulfill(

@@ -6,4 +6,5 @@
 pytest==9.1.1
 pip-audit==2.10.1
 
-ruff==0.14.10\nplaywright==1.57.0
+ruff==0.14.10
+playwright==1.57.0

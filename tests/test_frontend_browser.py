@@ -103,11 +103,11 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                 status=200,
                 content_type="text/event-stream",
                 body=(
-                    'event: token\ndata: {"delta":"Answer grounded in demo.pdf."}\n\n'
-                    'event: done\ndata: {"answer":"Answer grounded in demo.pdf.",'
+                    'event: token\\ndata: {"delta":"Answer grounded in demo.pdf."}\\n\\n'
+                    'event: done\\ndata: {"answer":"Answer grounded in demo.pdf.",'
                     '"sources":[{"citation_index":1,"document_id":21,'
                     '"document_name":"demo.pdf","chunk_id":34,"chunk_index":0,'
-                    '"page_start":1,"page_end":1,"score":0.95}]}\n\n'
+                    '"page_start":1,"page_end":1,"score":0.95}]}\\n\\n'
                 ),
             )
         elif path.endswith("/organizations/11/documents/21/chunks/34"):
@@ -188,7 +188,9 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.get_by_role("button", name="Open cited passage").click()
             page.get_by_text("The source passage used for this answer.").wait_for()
 
-            page.get_by_role("button", name="Sign out").click()
+            # The production control is an icon-only button with id="logout";
+            # its title is a tooltip, not a reliable accessible-name selector.
+            page.locator("#logout").click()
             page.locator("#auth-screen").wait_for(state="visible")
         finally:
             browser.close()

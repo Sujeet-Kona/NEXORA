@@ -223,6 +223,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
 def test_parallel_unauthorized_requests_share_one_refresh_rotation(frontend_server):
     refresh_calls = [0]
     protected_requests = {"documents": 0, "members": 0}
+    protected_responses = []
 
     def api_mock(route):
         request = route.request
@@ -276,6 +277,25 @@ def test_parallel_unauthorized_requests_share_one_refresh_rotation(frontend_serv
         browser = playwright.chromium.launch()
         page = browser.new_page()
         page.route("**/api/v1/**", api_mock)
+
+        def capture_protected_response(response):
+            if "/organizations/11/" not in response.url:
+                return
+            try:
+                payload = response.json()
+            except Exception:
+                payload = "<non-JSON response>"
+            protected_responses.append(
+                {
+                    "url": response.url,
+                    "status": response.status,
+                    "content_type": response.headers.get("content-type"),
+                    "payload_type": type(payload).__name__,
+                    "payload": payload,
+                }
+            )
+
+        page.on("response", capture_protected_response)
         try:
             page.goto(frontend_server, wait_until="domcontentloaded")
             page.get_by_label("Email address").fill("refresh@example.com")
@@ -296,7 +316,8 @@ def test_parallel_unauthorized_requests_share_one_refresh_rotation(frontend_serv
                 f"auth error: {page.locator('#auth-error').text_content()!r}; "
                 f"toast: {page.locator('#toast').text_content()!r}; "
                 f"refresh calls: {refresh_calls[0]}; "
-                f"protected requests: {protected_requests!r}"
+                f"protected requests: {protected_requests!r}; "
+                f"protected responses: {protected_responses!r}"
             )
             assert page.locator("#app-shell").is_visible()
             assert refresh_calls[0] == 1

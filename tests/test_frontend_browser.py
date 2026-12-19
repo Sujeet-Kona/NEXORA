@@ -1,4 +1,5 @@
 import threading
+from urllib.parse import urlsplit
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -46,7 +47,7 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
 
     def api_mock(route):
         request = route.request
-        path = request.url.split("/api/v1", 1)[-1].split("?", 1)[0]
+        path = urlsplit(request.url).path.removeprefix("/api/v1")
         method = request.method
 
         if path == "/auth/login" and method == "POST":
@@ -64,9 +65,9 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                     "email": "browser@example.com",
                 },
             )
-        elif path == "/organizations" and method == "GET":
-            route.fulfill(json=organizations)
-        elif path == "/organizations" and method == "POST":
+        elif path.rstrip("/") == "/organizations" and method == "GET":
+            route.fulfill(json=list(organizations))
+        elif path.rstrip("/") == "/organizations" and method == "POST":
             organizations[:] = [{"id": 11, "name": "Browser Demo"}]
             route.fulfill(json=organizations[0], status=201)
         elif path == "/organizations/11/members":

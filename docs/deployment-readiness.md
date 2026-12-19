@@ -1,60 +1,57 @@
 # Deployment Readiness
 
-**Assessment date:** 2026-12-18
+**Assessment date:** 2026-12-19
 **Branch under review:** `feat/frontend-production-integration`  
-**Scope:** current NEXORA codebase after final hardening, gap closure, evaluation
-updates, and documentation cleanup.
+**Verified head:** `b4d53a7991f6897b072a199ef73257ddd891e23d`
+**Scope:** repository integration, automated verification, and remaining live
+deployment/operations work.
 
 ## 1. Executive status
 
-### Previously verified integration baseline: PASS
+### Repository integration CI: PASS
 
-The integration baseline at PR #30 head `fd990ca02f9fe89efde8c479bec29bece0dfdc36`
-passed the recorded 721-test CI run and production ARM64/Compose smoke checks.
-
-### Current post-CI branch state: NOT YET VERIFIED
-
-The branch has since received additional Compose, frontend upload-progress,
-backup/restore, Caddy and regression-test changes. Those changes are present
-in source, but the previous CI run does not cover them. The current branch must
-not be called fully verified until the relevant tests and runtime drills pass.
+PR #30 integration head `b4d53a7991f6897b072a199ef73257ddd891e23d`
+passed GitHub Actions run [#50501784944](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50501784944).
 
 ### Public production deployment: NOT CLAIMED
 
-NEXORA is intentionally documented as **production-oriented**, not as a fully
-operational production SaaS. A real deployment would still require operational
-infrastructure such as TLS/secrets management, backups and disaster recovery,
-shared storage for multiple replicas, durable background jobs, centralized
-observability, capacity testing, and production model serving.
+NEXORA is intentionally documented as **production-oriented**, not as a
+deployed or fully managed production SaaS. A real deployment still requires
+cloud infrastructure, DNS/TLS, production secrets, live-provider verification,
+target-VM capacity testing, off-host backups, an isolated restore drill, and
+operational monitoring.
 
 That distinction is deliberate. The repository does not claim traffic,
-availability, throughput, or scale that has not been measured.
+availability, throughput, recovery time, or scale that has not been measured.
 
 ## 2. Current verification evidence
 
-### Automated test and CI baseline
+### Automated test and CI verification
 
-The latest recorded PR CI verification **before the post-CI hardening commits** completed successfully:
+The latest PR #30 integration run completed successfully:
 
-- **721 tests passed** in 116.35 seconds, with no reported failures.
-- GitHub Actions run [50356896607](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50356896607)
-  (run #594) tested PR #30 head
-  `fd990ca02f9fe89efde8c479bec29bece0dfdc36`.
-- The run built the production API image on a native ARM64 runner.
+- **726 tests passed** in 136.48 seconds, with no reported failures.
+- GitHub Actions run [50501784944](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50501784944)
+  tested exact head `b4d53a7991f6897b072a199ef73257ddd891e23d`.
+- The production API image built successfully on a native ARM64 runner.
 - The isolated production Compose stack booted successfully. PostgreSQL and
   Qdrant became ready; API liveness and dependency readiness passed; packaged
   frontend HTML, CSS, and JavaScript were served; and the Hugging Face model
   cache volume passed its write-permission check.
 - PostgreSQL migrations, `pip-audit`, backend byte-compilation, Ruff lint,
   and the full pytest suite passed.
+- The Playwright browser journey passed login, workspace creation, document
+  upload, streamed answer, citation passage preview, and logout.
 - The CI run verifies the repository's Compose stack in a clean GitHub-hosted
   environment. It does not verify a real OCI VM, DNS/TLS, external LLM quota,
-  ARM64 model inference performance, backups/restores, or browser-driven
-  end-to-end user journeys.
+  ARM64 model inference performance, off-host backups, or a completed restore
+  drill.
 
-### Changes after the last verified CI run
+### Remaining operational verification
 
-The integration branch subsequently added project-scoped Compose containers, browser-visible upload progress, an encrypted backup script, an isolated restore script, a host Caddyfile, and static/shell-parse regression tests. These changes are present in the branch but are **not covered by run #594**. Do not treat the historical 721-test result as verification of the newer branch head until a new CI run completes. The backup/restore scripts have not been executed against a real Compose deployment, and no recovery drill is claimed.
+The backup/restore scripts have not been executed against a real deployment.
+No off-host backup, isolated restore drill, target-VM performance measurement,
+public DNS/TLS check, or live OCI application journey is claimed.
 
 
 ### Live retrieval evaluation

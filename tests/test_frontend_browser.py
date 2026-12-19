@@ -119,8 +119,9 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.get_by_role("button", name="Continue").click()
             page.locator("#app-shell").wait_for(state="visible")
 
-            page.get_by_role("button", name="Create workspace").click()
-            page.get_by_label("Workspace name").fill("Browser Demo")
+            page.locator("#new-org").click()
+            page.locator("#org-dialog[open]").wait_for(state="visible")
+            page.locator("#org-name").fill("Browser Demo")
             page.get_by_role("button", name="Create workspace").last.click()
             page.wait_for_function(
                 "document.querySelector('#context-org')?.textContent === 'Browser Demo'"

@@ -13,7 +13,7 @@ def test_answer_benchmark_uses_shared_pdf_text_normalization():
             id=17,
             document_id=4,
             chunk_index=0,
-            text="LORA: LOW-RANK ADAPTATION OF LARGE LAN-\\nGUAGE MODELS",
+            text="LORA: LOW-RANK ADAPTATION OF LARGE LAN-\nGUAGE MODELS",
             page_start=1,
             page_end=1,
             organization_id=2,

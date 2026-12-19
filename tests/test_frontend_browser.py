@@ -1,3 +1,4 @@
+import json
 import threading
 from urllib.parse import urlsplit
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -65,11 +66,21 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                     "email": "browser@example.com",
                 },
             )
-        elif path.endswith("/organizations") and method == "GET":
-            route.fulfill(json=list(organizations))
-        elif path.endswith("/organizations") and method == "POST":
+        elif path == "/organizations" and method == "GET":
+            # Use an explicit JSON body so the browser test exercises the same
+            # list contract declared by GET /api/v1/organizations.
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(organizations),
+            )
+        elif path == "/organizations" and method == "POST":
             organizations[:] = [{"id": 11, "name": "Browser Demo"}]
-            route.fulfill(json=organizations[0], status=201)
+            route.fulfill(
+                status=201,
+                content_type="application/json",
+                body=json.dumps(organizations[0]),
+            )
         elif path.endswith("/organizations/11/members"):
             route.fulfill(json=[{"user_id": 7, "role": "owner"}])
         elif path.endswith("/organizations/11/documents") and method == "GET":

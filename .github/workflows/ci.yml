@@ -51,6 +51,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      - name: Install Chromium for frontend browser tests
+        run: python -m playwright install --with-deps chromium
+
       - name: Wait for Qdrant
         run: |
           python - <<'PY'

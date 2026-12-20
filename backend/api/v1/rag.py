@@ -36,6 +36,7 @@ def knowledge_base_overview(
     limit: int = Query(default=50, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
+    enforce_rate_limit(query_throttle, f"{organization_id}:{_member.id}")
     return get_knowledge_base_overview_page(
         db,
         organization_id=organization_id,

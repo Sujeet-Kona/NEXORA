@@ -85,10 +85,13 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
         elif path.endswith("/organizations/11/members") or path.endswith("/organizations/12/members"):
             route.fulfill(json=[{"user_id": 7, "role": "owner"}])
         elif (path.endswith("/organizations/11/documents") or path.endswith("/organizations/12/documents")) and method == "GET":
+            organization_documents = (
+                documents if path.endswith("/organizations/11/documents") else []
+            )
             route.fulfill(
                 status=200,
                 content_type="application/json",
-                body=json.dumps(documents),
+                body=json.dumps(organization_documents),
             )
         elif path.endswith("/organizations/11/documents/upload") and method == "POST":
             uploaded.append(request.headers.get("content-type", ""))

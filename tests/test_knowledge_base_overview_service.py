@@ -50,6 +50,17 @@ def test_overview_is_paginated_and_reads_only_active_generation_metadata(db):
                 topics=["topic", str(index)],
             )
         )
+    db.add(
+        DocumentProcessingGeneration(
+            id="stale-staging-generation",
+            document_id=documents[0].id,
+            organization_id=organization.id,
+            attempt_id="stale-attempt",
+            status="staging",
+            summary="This stale summary must never be visible.",
+            topics=["stale"],
+        )
+    )
     db.commit()
 
     first = get_knowledge_base_overview_page(
@@ -61,6 +72,8 @@ def test_overview_is_paginated_and_reads_only_active_generation_metadata(db):
 
     assert first["total_documents"] == 3
     assert first["ready_documents"] == 3
+    assert first["documents"][0]["summary"] == "Summary 0"
+    assert "stale" not in first["documents"][0]["topics"]
     assert len(first["documents"]) == 2
     assert first["has_more"] is True
     assert second["has_more"] is False

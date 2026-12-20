@@ -160,6 +160,14 @@ def get_active_generation_bm25_index(
     if not chunks:
         return BM25Index([])
 
+    chunks = [
+        chunk
+        for chunk in chunks
+        if chunk.organization_id == organization_id
+    ]
+    if not chunks:
+        return BM25Index([])
+
     signature = tuple(
         sorted(
             (

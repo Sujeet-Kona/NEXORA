@@ -21,6 +21,12 @@ from backend.repositories.document_generation_repository import get_legacy_docum
 from backend.services.llm.base import LLMClient, LLMUsage
 from backend.services.retrieval_service import RetrievedChunk
 from backend.services.query_normalization_service import normalize_query_for_tenant
+from backend.services.knowledge_base_overview_service import (
+    get_knowledge_base_overview_evidence,
+    get_knowledge_base_overview_page,
+    is_document_inventory_question,
+    is_knowledge_base_overview_question,
+)
 
 
 _MULTI_PART_CLAUSE = re.compile(
@@ -163,13 +169,104 @@ class RAGResponse:
     usage: LLMUsage | None
 
 
+
+
+def _overview_inventory_answer(
+    db: Session,
+    organization_id: int,
+    document_ids: list[int] | None,
+) -> str:
+    page = get_knowledge_base_overview_page(
+        db,
+        organization_id=organization_id,
+        offset=0,
+        limit=50,
+        document_ids=document_ids,
+    )
+    if page["total_documents"] == 0:
+        return "Your knowledge base does not contain any uploaded documents yet."
+    lines = [
+        f"Your knowledge base contains {page['total_documents']} document(s):"
+    ]
+    for item in page["documents"]:
+        lines.append(f"- {item['name']} — {item['status']}")
+    remaining = page["total_documents"] - len(page["documents"])
+    if remaining > 0:
+        lines.append(
+            f"- {remaining} more document(s). Use the paginated knowledge-base overview endpoint to view the remaining documents."
+        )
+    return "\\n".join(lines)
+
+
+def _overview_generation_question(question: str, metadata: dict) -> str:
+    topics = ", ".join(metadata["top_topics"]) or "No topic metadata is available."
+    return (
+        "Answer the user's corpus-level question using the supplied document "
+        "summaries as evidence. The summaries are extractive and belong to "
+        "active document generations. Do not infer topics or facts not present "
+        "in the summaries. Cite every document-specific claim.\n"
+        f"Corpus document count: {metadata['total_documents']}\n"
+        f"Ready documents: {metadata['ready_documents']}\n"
+        f"Most frequent extracted topic terms: {topics}\n"
+        f"User question: {question}"
+    )
+
 def answer_question(*, db: Session, organization_id: int, question: str, embedding_service: EmbeddingService, qdrant_repository: QdrantRepository, llm_client: LLMClient, retrieval_limit: int = 5, document_ids: list[int] | None = None, retrieve_fn: Callable | None = None, before_generation: Callable[[], None] | None = None) -> RAGResponse:
     if not question.strip():
         raise ValueError("Question cannot be empty")
 
     start = time.perf_counter()
-    retrieval_start = time.perf_counter()
     original_question = question.strip()
+    if db is not None and retrieve_fn is None and is_knowledge_base_overview_question(original_question):
+        retrieval_start = time.perf_counter()
+        if is_document_inventory_question(original_question):
+            answer = _overview_inventory_answer(db, organization_id, document_ids)
+            retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
+            total_ms = (time.perf_counter() - start) * 1000
+            return RAGResponse(
+                answer=answer,
+                sources=[],
+                timing=RAGTiming(retrieval_ms, 0.0, None, total_ms),
+                usage=None,
+            )
+        chunks, metadata = get_knowledge_base_overview_evidence(
+            db,
+            organization_id=organization_id,
+            question=original_question,
+            document_ids=document_ids,
+        )
+        retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
+        if not chunks:
+            answer = (
+                "Your knowledge base has no ready, extractable document summaries yet."
+                if metadata["total_documents"] == 0
+                else "I could not find sufficient active document-summary evidence for that knowledge-base question."
+            )
+            total_ms = (time.perf_counter() - start) * 1000
+            return RAGResponse(
+                answer=answer,
+                sources=[],
+                timing=RAGTiming(retrieval_ms, 0.0, None, total_ms),
+                usage=None,
+            )
+        if before_generation is not None:
+            before_generation()
+        generation_start = time.perf_counter()
+        generated = generate_answer(
+            question=_overview_generation_question(original_question, metadata),
+            chunks=chunks,
+            llm_client=llm_client,
+        )
+        generation_ms = (time.perf_counter() - generation_start) * 1000
+        total_ms = (time.perf_counter() - start) * 1000
+        return RAGResponse(
+            answer=generated.answer,
+            sources=generated.sources,
+            timing=RAGTiming(retrieval_ms, generation_ms, None, total_ms),
+            usage=llm_client.last_usage,
+        )
+
+    retrieval_start = time.perf_counter()
     parts, chunks = _retrieve_question_parts(
         db=db, organization_id=organization_id, question=original_question,
         embedding_service=embedding_service, qdrant_repository=qdrant_repository,
@@ -198,8 +295,46 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
         raise ValueError("Question cannot be empty")
 
     start = time.perf_counter()
-    retrieval_start = time.perf_counter()
     original_question = question.strip()
+    if db is not None and retrieve_fn is None and is_knowledge_base_overview_question(original_question):
+        retrieval_start = time.perf_counter()
+        if is_document_inventory_question(original_question):
+            answer = _overview_inventory_answer(db, organization_id, document_ids)
+            retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
+            total_ms = (time.perf_counter() - start) * 1000
+            yield {"type": "token", "delta": answer}
+            yield {
+                "type": "done",
+                "answer": answer,
+                "sources": [],
+                "timing": {
+                    "retrieval_ms": retrieval_ms,
+                    "generation_ms": 0.0,
+                    "ttft_ms": total_ms,
+                    "total_ms": total_ms,
+                },
+                "usage": None,
+            }
+            return
+        chunks, metadata = get_knowledge_base_overview_evidence(
+            db,
+            organization_id=organization_id,
+            question=original_question,
+            document_ids=document_ids,
+        )
+        retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
+        if before_generation is not None and chunks:
+            before_generation()
+        yield from _stream_events(
+            question=_overview_generation_question(original_question, metadata),
+            chunks=chunks,
+            llm_client=llm_client,
+            start=start,
+            retrieval_ms=retrieval_ms,
+        )
+        return
+
+    retrieval_start = time.perf_counter()
     parts, chunks = _retrieve_question_parts(
         db=db, organization_id=organization_id, question=original_question,
         embedding_service=embedding_service, qdrant_repository=qdrant_repository,

@@ -101,7 +101,7 @@ def login_user_service(
     )
 
     if not user or not user.password_hash or not password_matches:
-        throttle.register_failure(throttle_key)
+        capacity_retry_after = throttle.register_failure(throttle_key)
 
         record_audit_event(
             db,
@@ -111,6 +111,11 @@ def login_user_service(
             resource_type="session",
             success=False,
         )
+
+        if capacity_retry_after:
+            raise TooManyLoginAttemptsError(
+                retry_after=capacity_retry_after,
+            )
 
         raise InvalidCredentialsError(
             "Invalid email or password"

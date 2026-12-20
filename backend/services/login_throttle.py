@@ -67,7 +67,13 @@ class LoginThrottle:
     def is_locked(self, email: str) -> bool:
         return self.seconds_until_unlock(email) > 0
 
-    def register_failure(self, email: str) -> None:
+    def register_failure(self, email: str) -> int:
+        """Record a failure or return a retry delay when capacity is saturated.
+
+        Existing account state is never evicted to admit attacker-controlled
+        email keys. A new key rejected at capacity must also be rate-limited by
+        the caller rather than silently bypassing the per-account throttle.
+        """
         with self._lock:
             now = self._now()
             record = self._records.get(email)
@@ -78,11 +84,18 @@ class LoginThrottle:
 
             if record is None and len(self._records) >= _MAX_TRACKED_EMAILS:
                 self._prune_expired_locked(now)
-                # Preserve active failure and lockout state rather than
-                # evicting a tracked account under an address-spraying attack.
                 if len(self._records) >= _MAX_TRACKED_EMAILS:
-                    return
-                record = self._records.get(email)
+                    expiry_times = []
+                    for active_record in self._records.values():
+                        locked_until = active_record["locked_until"]
+                        if locked_until > now:
+                            expiry_times.append(locked_until)
+                        else:
+                            expiry_times.append(
+                                active_record["last_failure_at"]
+                                + self.failure_window_seconds
+                            )
+                    return max(1, math.ceil(min(expiry_times) - now))
 
             if record is None:
                 record = {
@@ -98,6 +111,8 @@ class LoginThrottle:
             if record["failures"] >= self.max_attempts:
                 record["locked_until"] = now + self.lockout_seconds
                 record["failures"] = 0.0
+
+            return 0
 
     def reset(self, email: str) -> None:
         with self._lock:

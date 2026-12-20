@@ -64,6 +64,9 @@ class Reranker:
         with self._predict_lock:
             scores = self.model.predict(pairs)
 
+        if len(scores) != len(chunks):
+            raise RuntimeError("Cross-encoder returned an invalid score count")
+
         ranked = sorted(
             zip(chunks, scores),
             key=lambda item: float(item[1]),
@@ -75,6 +78,8 @@ class Reranker:
 
         for chunk, logit in ranked:
             raw_logit = float(logit)
+            if not math.isfinite(raw_logit):
+                raise RuntimeError("Cross-encoder returned a non-finite score")
             relevance = _sigmoid(raw_logit)
             kept = relevance >= min_relevance
 

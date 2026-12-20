@@ -2,6 +2,7 @@ from dataclasses import dataclass, replace
 import logging
 import math
 import time
+from threading import Lock
 
 from sentence_transformers import CrossEncoder
 from sqlalchemy.orm import Session
@@ -106,13 +107,16 @@ class Reranker:
 
 
 _reranker: Reranker | None = None
+_reranker_lock = Lock()
 
 
 def get_reranker() -> Reranker:
     global _reranker
 
     if _reranker is None:
-        _reranker = Reranker()
+        with _reranker_lock:
+            if _reranker is None:
+                _reranker = Reranker()
 
     return _reranker
 

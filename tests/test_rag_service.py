@@ -514,3 +514,28 @@ def test_streamed_knowledge_base_inventory_is_consistent(db):
     assert [event["type"] for event in events] == ["token", "done"]
     assert "security.pdf" in events[-1]["answer"]
     assert events[-1]["sources"] == []
+
+
+def test_overview_keeps_previous_active_generation_during_replacement(db):
+    from backend.db.models import DocumentStatus
+
+    organization, document = _seed_active_overview_document(
+        db,
+        "rag-overview-replacement@example.com",
+        "existing-policy.pdf",
+        "The existing policy allows twenty days of annual leave.",
+        ["annual", "leave", "policy"],
+    )
+    document.status = DocumentStatus.PROCESSING
+    db.commit()
+
+    result = answer_question(
+        db=db,
+        organization_id=organization.id,
+        question="Summarise my knowledge base.",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=FakeLLM(),
+    )
+
+    assert [source.document_id for source in result.sources] == [document.id]

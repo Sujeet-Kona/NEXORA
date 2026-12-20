@@ -162,6 +162,7 @@ def get_knowledge_base_overview_evidence(
     page_size = 100
     total_documents = 0
     ready_documents = 0
+    matching_documents = 0
 
     while True:
         page = get_knowledge_base_overview_page(
@@ -231,6 +232,7 @@ def get_knowledge_base_overview_evidence(
                 not searchable or not all(term in searchable for term in terms)
             ):
                 continue
+            matching_documents += 1
             if len(selected) < max_documents:
                 selected.append({**item, "summary": summary, "topics": topics})
         offset += len(page["documents"])
@@ -329,7 +331,8 @@ def get_knowledge_base_overview_evidence(
         "top_topics": [
             topic for topic, _count in topic_counts.most_common(20)
         ],
-        "matched_documents": len(evidence),
+        "matched_documents": matching_documents,
+        "included_documents": len(evidence),
         "topic_query": topic_query,
     }
     return evidence, metadata

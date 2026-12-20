@@ -1,10 +1,10 @@
 # Deployment Readiness
 
 **Assessment date:** 2026-12-20
-**Branch under review:** `feat/frontend-production-integration`  
-**Verified head:** `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`
-**Scope:** repository integration, automated verification, and remaining live
-deployment/operations work.
+**Branch under review:** `feat/query-normalization` (draft PR #31)  
+**PR base:** `feat/frontend-production-integration` at `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`  
+**Reviewed code head:** `923579aa5ef7b2953be5e3423cdbd153d04c3baa`  
+**Scope:** integration base plus retrieval, security, UI, evaluation-harness, and reliability changes on the unmerged feature branch.
 
 ## 1. Executive status
 
@@ -47,7 +47,7 @@ availability, throughput, recovery time, or scale that has not been measured.
 
 ### Automated test and CI verification
 
-The latest PR #30 integration run completed successfully:
+The base PR #30 integration run completed successfully:
 
 - **769 tests passed** in 149.14 seconds, with no reported failures.
 - GitHub Actions run [50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678)
@@ -76,9 +76,9 @@ The latest PR #30 integration run completed successfully:
 
 The backup/restore scripts have not been executed against a real deployment. The backup script has shell-syntax/static contract checks and mocked success/failure-path tests in `tests/test_backup_prod.py`; these do not replace an actual encrypted backup and isolated restore drill.
 No off-host backup, isolated restore drill, target-VM performance measurement,
-public DNS/TLS check, or live OCI application journey is claimed. The live
-retrieval benchmark must also be rerun after reindexing with the repeated-source
-chunk preservation fix before the published 220-chunk result is treated as current.
+public DNS/TLS check, or live OCI application journey is claimed. The corrected
+generation-aware live retrieval and answer benchmarks have not yet been run;
+the historical 220-chunk results remain legacy-path evidence only.
 
 
 ### Historical live retrieval evaluation baseline (legacy path)

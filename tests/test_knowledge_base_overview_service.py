@@ -180,3 +180,60 @@ def test_overview_supports_legacy_documents_without_generation_metadata(db):
     assert metadata["matched_documents"] == 1
     assert evidence[0].document_id == document.id
     assert evidence[0].document_name == "legacy-ml.pdf"
+
+
+def test_overview_scans_multiple_pages_with_bounded_generation_context(db):
+    from backend.db.models import (
+        Document,
+        DocumentGenerationChunk,
+        DocumentProcessingGeneration,
+        DocumentStatus,
+    )
+    from backend.services.knowledge_base_overview_service import (
+        get_knowledge_base_overview_evidence,
+    )
+
+    user, organization = _organization(db, "overview-scale@example.com")
+    for index in range(105):
+        document = Document(
+            organization_id=organization.id,
+            uploaded_by=user.id,
+            name=f"scale-{index:03d}.pdf",
+            status=DocumentStatus.READY,
+        )
+        db.add(document)
+        db.flush()
+        generation_id = f"scale-generation-{index}"
+        document.active_generation_id = generation_id
+        db.add(DocumentProcessingGeneration(
+            id=generation_id,
+            document_id=document.id,
+            organization_id=organization.id,
+            attempt_id=f"scale-attempt-{index}",
+            status="active",
+            summary=f"Document {index} covers a unique subject.",
+            topics=["shared-topic", f"subject-{index}"],
+        ))
+        db.add(DocumentGenerationChunk(
+            generation_id=generation_id,
+            document_id=document.id,
+            organization_id=organization.id,
+            chunk_index=0,
+            page_start=1,
+            page_end=1,
+            text=f"Document {index} covers a unique subject.",
+        ))
+    db.commit()
+
+    evidence, metadata = get_knowledge_base_overview_evidence(
+        db,
+        organization_id=organization.id,
+        question="Summarise my knowledge base.",
+    )
+
+    assert metadata["total_documents"] == 105
+    assert metadata["ready_documents"] == 105
+    assert metadata["matched_documents"] == 105
+    assert metadata["included_documents"] == 12
+    assert len(evidence) == 12
+    assert "shared-topic" in metadata["top_topics"]

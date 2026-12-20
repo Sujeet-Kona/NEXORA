@@ -1,6 +1,11 @@
 from types import SimpleNamespace
 
-from backend.db.models import Document, DocumentProcessingGeneration
+from backend.db.models import (
+    Document,
+    DocumentCleanupJob,
+    DocumentGenerationWriteIntent,
+    DocumentProcessingGeneration,
+)
 from backend.evaluation import benchmark
 
 

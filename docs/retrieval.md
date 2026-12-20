@@ -32,8 +32,18 @@ Dense retrieval captures semantic similarity. BM25 captures exact terms,
 identifiers, and names. RRF combines the ranked lists without requiring their
 raw scores to be on the same scale.
 
+The default generation-aware path fetches the tenant-scoped active-generation
+SQL chunk snapshot once per hybrid retrieval request and shares it between the
+dense and lexical retrievers. This keeps both rankings on the same generation
+snapshot and avoids two separate full-chunk database reads. The active chunk
+set is still loaded for each request and BM25 is rebuilt in memory; this is not
+a persistent corpus index.
+
 The cross-encoder reads the question and candidate chunk together and assigns
-a relevance score. Candidates below `RETRIEVAL_MIN_RELEVANCE` are dropped.
+a ranking logit. Candidates below `RETRIEVAL_MIN_RELEVANCE` are dropped after
+a monotonic sigmoid transform. That transform does not calibrate the score into
+a probability; the threshold remains a heuristic pending a fresh labeled
+calibration run.
 
 ## Grounding and tenant filtering
 

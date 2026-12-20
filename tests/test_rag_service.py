@@ -572,3 +572,39 @@ def test_empty_overview_has_consistent_streamed_and_nonstreamed_answer(db):
     assert streamed[-1]["answer"] == normal.answer
     assert streamed[-1]["sources"] == normal.sources == []
     assert llm.called is False
+
+
+def test_multi_question_keeps_evidence_from_different_documents():
+    retrieved_queries = []
+
+    def retrieve(**kwargs):
+        query = kwargs["query"]
+        retrieved_queries.append(query)
+        if "RAG" in query:
+            return [make_chunk()]
+        return [
+            RetrievedChunk(
+                chunk_id=202,
+                document_id=8,
+                organization_id=2,
+                chunk_index=0,
+                text="Fine-tuning updates model parameters using training examples.",
+                score=0.89,
+                page_start=1,
+                page_end=1,
+                document_name="fine-tuning.pdf",
+            )
+        ]
+
+    result = answer_question(
+        db=None,
+        organization_id=2,
+        question="What is RAG? What is fine-tuning?",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=FakeLLM(),
+        retrieve_fn=retrieve,
+    )
+
+    assert len(retrieved_queries) == 2
+    assert {source.document_id for source in result.sources} == {7, 8}

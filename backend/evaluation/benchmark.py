@@ -270,10 +270,6 @@ def run_overlap_sweep() -> None:
                 )
 
             ground_truths.append(relevant)
-            index = None
-            # Build one index per configuration, outside the question loop.
-            if index is None:
-                pass
 
         index = BM25Index(chunks)
         rankings = [

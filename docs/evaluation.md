@@ -107,7 +107,7 @@ the current 60-question evaluation.
 The chunk-overlap sweep keeps the chunk size fixed at the production default
 (3,000 characters), uses the same labelled questions and source documents for
 each run, and compares overlap values of 0, 150, 300, 400, and 600 characters.
-It reports chunk count, Recall@1/5/10, Precision@10, and MRR for BM25.
+It reports chunk count, Recall@1/5/10, Precision@10, nDCG@10, and MRR for BM25.
 
 Run it with:
 

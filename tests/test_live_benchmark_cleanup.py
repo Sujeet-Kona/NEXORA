@@ -199,14 +199,7 @@ def test_live_benchmark_cleanup_fences_and_processes_scoped_document_tombstones(
     assert db.update_values[0][Document.processing_lease_expires_at] is None
     assert db.update_values[0][Document.active_generation_id] is None
     assert db.update_values[1][DocumentProcessingGeneration.status] == "retired"
-    assert DocumentGenerationChunk in db.deleted_models
-    assert DocumentProcessingGeneration in db.deleted_models
-    assert DocumentGenerationWriteIntent in db.deleted_models
-    assert DocumentCleanupJob in db.deleted_models
-    assert AuditLog in db.deleted_models
-    assert DocumentChunk in db.deleted_models
-    assert Document in db.deleted_models
-    assert OrganizationMembership in db.deleted_models
-    assert Organization in db.deleted_models
-    assert User in db.deleted_models
+    # Cleanup is intentionally delegated to durable tombstone workers.
+    # The benchmark must not bypass that lifecycle with direct DB deletes.
+    assert db.deleted_models == []
     assert invalidated == [("bm25", 17), ("vocabulary", 17)]

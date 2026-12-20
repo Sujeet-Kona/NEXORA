@@ -1,10 +1,11 @@
 """Tenant-scoped, paginated knowledge-base overview queries."""
-from collections import Counter
 import re
+from collections import Counter
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from backend.services.document_overview_service import build_document_overview
 from backend.db.models import (
     Document,
     DocumentChunk,
@@ -210,7 +211,6 @@ def get_knowledge_base_overview_evidence(
             fallback_text.update(
                 {row.document_id: row.text for row in active_rows}
             )
-        from backend.services.document_overview_service import build_document_overview
         for item in page["documents"]:
             summary = item["summary"]
             topics = item["topics"]
@@ -305,7 +305,6 @@ def get_knowledge_base_overview_evidence(
             continue
         summary = item["summary"]
         if not summary:
-            from backend.services.document_overview_service import build_document_overview
             summary, _topics = build_document_overview(row.text)
         if not summary:
             summary = row.text[:1200]

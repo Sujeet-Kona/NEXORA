@@ -126,6 +126,7 @@ def retrieve_active_generation_chunks(
     qdrant_repository: QdrantRepository,
     limit: int = 5,
     document_ids: list[int] | None = None,
+    active_chunks: list | None = None,
 ) -> list[RetrievedChunk]:
     """Retrieve dense hits only from SQL-verified active generations."""
     if not query.strip():
@@ -133,11 +134,12 @@ def retrieve_active_generation_chunks(
     if limit <= 0:
         raise ValueError("Limit must be greater than zero")
 
-    active_chunks = get_active_generation_chunks(
-        db=db,
-        organization_id=organization_id,
-        document_ids=document_ids,
-    )
+    if active_chunks is None:
+        active_chunks = get_active_generation_chunks(
+            db=db,
+            organization_id=organization_id,
+            document_ids=document_ids,
+        )
     if not active_chunks:
         return []
 

@@ -778,3 +778,37 @@ def test_active_generation_lexical_retriever_uses_detached_cached_chunks(
         assert results[0].document_name == "policy.pdf"
     finally:
         bm25_service.invalidate_bm25_index(2)
+
+
+
+def test_hybrid_retrieval_surfaces_safe_error_when_reranker_fails(monkeypatch):
+    from backend.core.exceptions import RerankingError
+    from backend.services import hybrid_retrieval_service
+
+    class FakeRetriever:
+        def retrieve(self, **kwargs):
+            return [make_chunk()]
+
+    def fail_reranker():
+        raise RuntimeError("private model path or provider detail")
+
+    monkeypatch.setattr(
+        hybrid_retrieval_service,
+        "get_reranker",
+        fail_reranker,
+    )
+
+    with pytest.raises(RerankingError) as exc_info:
+        hybrid_retrieval_service.hybrid_retrieve_chunks(
+            db=object(),
+            organization_id=2,
+            query="annual leave",
+            embedding_service=None,
+            qdrant_repository=None,
+            retrievers=[FakeRetriever()],
+            rerank_limit=1,
+            final_limit=1,
+        )
+
+    assert str(exc_info.value) == "Retrieval reranking temporarily unavailable"
+    assert "private model path" not in str(exc_info.value)

@@ -622,3 +622,33 @@ def test_multi_question_keeps_evidence_from_different_documents():
     assert {source.document_id for source in result.sources} == {7, 8}
     assert "What is RAG — retrieved evidence: [1]" in prompts[0]
     assert "What is fine-tuning? — retrieved evidence: [2]" in prompts[0]
+
+
+def test_multi_question_marks_unretrieved_part_as_unsupported():
+    prompts = []
+
+    class CaptureLLM:
+        last_usage = None
+
+        def generate(self, *, system_prompt, user_prompt):
+            prompts.append(user_prompt)
+            return "RAG is retrieval-augmented generation [1]. Fine-tuning details are unavailable."
+
+    def retrieve(**kwargs):
+        if "fine-tuning" in kwargs["query"].lower():
+            return []
+        return [make_chunk()]
+
+    result = answer_question(
+        db=None,
+        organization_id=2,
+        question="What is RAG? What is fine-tuning?",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=CaptureLLM(),
+        retrieve_fn=retrieve,
+    )
+
+    assert len(result.sources) == 1
+    assert "What is RAG — retrieved evidence: [1]" in prompts[0]
+    assert "What is fine-tuning? — retrieved evidence: none" in prompts[0]

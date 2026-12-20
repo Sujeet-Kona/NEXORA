@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.core.config import settings
 from backend.core.logging import LOGGER_NAME
+from backend.core.exceptions import RerankingError
 from backend.repositories.qdrant_repository import QdrantRepository
 from backend.repositories.document_generation_repository import get_active_generation_chunks
 from backend.services.embedding_service import EmbeddingService
@@ -45,6 +46,7 @@ class Reranker:
         model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2",
     ):
         self.model = CrossEncoder(model_name)
+        self._predict_lock = Lock()
 
     def rerank(
         self,
@@ -59,7 +61,8 @@ class Reranker:
             for chunk in chunks
         ]
 
-        scores = self.model.predict(pairs)
+        with self._predict_lock:
+            scores = self.model.predict(pairs)
 
         ranked = sorted(
             zip(chunks, scores),
@@ -295,10 +298,16 @@ def hybrid_retrieve_chunks(
         )
         return []
 
-    reranked = get_reranker().rerank(
-        query=query,
-        chunks=candidates,
-    )
+    try:
+        reranked = get_reranker().rerank(
+            query=query,
+            chunks=candidates,
+        )
+    except Exception as exc:
+        logger.exception("Cross-encoder reranking failed")
+        raise RerankingError(
+            "Retrieval reranking temporarily unavailable"
+        ) from exc
     results = reranked[:final_limit]
 
     # Never log the raw query, passage text, or tenant identifiers here.

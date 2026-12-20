@@ -5,7 +5,7 @@ import json
 import pytest
 
 from backend.core.config import settings
-from backend.core.exceptions import LLMGenerationError
+from backend.core.exceptions import LLMGenerationError, VectorStoreError
 from backend.db.models import User
 from backend.services.providers import (
     get_embedding_service,
@@ -916,3 +916,74 @@ def test_query_rejects_unbounded_inputs(client):
     )
 
     assert too_many_documents.status_code == 422
+
+
+
+def test_query_returns_503_when_vector_store_fails(
+    client,
+    db,
+    monkeypatch,
+):
+    tenant = build_query_tenant(
+        client,
+        db,
+        "vector-store-failure@example.com",
+        "Vector Store Failure Company",
+    )
+    stub_query_dependencies(monkeypatch)
+    monkeypatch.setattr(
+        "backend.services.rag_service.hybrid_retrieve_chunks",
+        Mock(
+            side_effect=VectorStoreError(
+                "Qdrant internal endpoint and credential details"
+            )
+        ),
+    )
+
+    response = post_query(
+        client,
+        tenant,
+        "How many annual leave days?",
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Vector store temporarily unavailable"
+    }
+    assert "credential" not in response.text
+    assert "endpoint" not in response.text
+
+
+def test_query_stream_returns_503_when_vector_store_fails(
+    client,
+    db,
+    monkeypatch,
+):
+    tenant = build_query_tenant(
+        client,
+        db,
+        "stream-vector-store-failure@example.com",
+        "Stream Vector Store Failure Company",
+    )
+    stub_query_dependencies(monkeypatch)
+    monkeypatch.setattr(
+        "backend.services.rag_service.hybrid_retrieve_chunks",
+        Mock(
+            side_effect=VectorStoreError(
+                "Qdrant internal endpoint and credential details"
+            )
+        ),
+    )
+
+    response = post_stream(
+        client,
+        tenant,
+        "How many annual leave days?",
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Vector store temporarily unavailable"
+    }
+    assert "credential" not in response.text
+    assert "endpoint" not in response.text

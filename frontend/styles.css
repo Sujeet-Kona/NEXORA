@@ -287,3 +287,37 @@ textarea:focus-visible, select:focus-visible {
   .sidebar { background: #ffffff; }
   .sidebar-bottom .user-row { border-color: #e2e8f0; }
 }
+
+
+/* Maintain readable contrast for supporting text and placeholders. */
+:root { --muted: #52657f; }
+.muted,
+.auth-art .art-foot,
+.auth-note,
+.workspace-label,
+.nav-label,
+.nav-item kbd,
+.system-card small,
+.user-meta small,
+.chat-heading p,
+.page-heading p,
+.message-role,
+.composer-foot,
+.disclaimer,
+.context-empty p,
+.source-score,
+.mini-stat span,
+.upload-zone p,
+.library-toolbar span,
+.doc-meta,
+.empty-state,
+.main-footer,
+.welcome-message p {
+  color: #52657f;
+}
+.crumb-sep { color: #64748b; }
+.field input::placeholder,
+.composer textarea::placeholder {
+  color: #52657f;
+  opacity: 1;
+}

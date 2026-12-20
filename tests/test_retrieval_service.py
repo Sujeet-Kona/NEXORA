@@ -759,7 +759,9 @@ def test_active_generation_lexical_retriever_returns_empty_without_chunks(
 
 
 
-def test_active_generation_dense_retrieval_filters_supplied_chunks_by_tenant():
+def test_active_generation_dense_retrieval_filters_supplied_chunks_by_tenant(
+    monkeypatch,
+):
     generation_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     valid_chunk = SimpleNamespace(
         id=91,
@@ -780,6 +782,10 @@ def test_active_generation_dense_retrieval_filters_supplied_chunks_by_tenant():
         text="Foreign tenant content",
         page_start=1,
         page_end=1,
+    )
+    monkeypatch.setattr(
+        "backend.services.retrieval_service.get_document_names",
+        lambda **kwargs: {12: "active.pdf"},
     )
     embedding = Mock()
     embedding.embed_query.return_value = [0.25] * 1024

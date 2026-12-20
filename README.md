@@ -210,3 +210,6 @@ The inference provider is deployment-configured. When OpenRouter or another exte
 - The reranker has not shown an aggregate improvement in the reported benchmark.
 - The application is not represented as a deployed, managed production SaaS service.
 - Generation-scoped abandoned-artifact reconciliation and document-deletion cleanup are implemented with durable SQL cleanup jobs, tombstones, and a retrying reconciler. This is bounded eventual consistency across PostgreSQL, Qdrant, and local storage—not a distributed transaction. Document indexing itself still uses in-process FastAPI background tasks, and the legacy benchmark processor retains weaker lease/write-fencing guarantees.
+
+
+These measurements are also from the legacy `DocumentChunk` retrieval path. The live benchmark has since been corrected to use generation-managed ingestion, active-generation dense/BM25 retrieval, and tenant-scoped query normalization. The table below is historical only; run the corrected `--live` benchmark before making claims about current production retrieval.

@@ -291,7 +291,11 @@ def test_topic_discovery_searches_all_active_chunks_and_ignores_stale_legacy_chu
             id=generation_id,
             document_id=document.id,
             organization_id=organization.id,
-            attempt_id=f"attempt-{generation_id}",
+            attempt_id=(
+                "attempt-deep-topic"
+                if generation_id == "deep-topic-active-generation"
+                else "attempt-stale-legacy"
+            ),
             status="active",
             summary="The handbook explains organizational policies and operations.",
             topics=["handbook", "organizational", "policies"],

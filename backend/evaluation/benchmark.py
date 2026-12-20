@@ -398,12 +398,25 @@ def cleanup_live_corpus(
             )
             .count()
         )
-        if pending_jobs == 0 and active_write_intents == 0:
+        active_processing_leases = (
+            db.query(Document)
+            .filter(
+                Document.organization_id == organization_id,
+                Document.processing_lease_expires_at > now,
+            )
+            .count()
+        )
+        if (
+            pending_jobs == 0
+            and active_write_intents == 0
+            and active_processing_leases == 0
+        ):
             break
         if time.monotonic() >= cleanup_deadline:
             raise RuntimeError(
                 "Benchmark cleanup is blocked by pending generation cleanup "
-                "jobs or active Qdrant write intents; durable recovery state "
+                "jobs, processing leases, or active Qdrant write intents; "
+                "durable recovery state "
                 "has been preserved."
             )
         time.sleep(0.5)

@@ -69,11 +69,30 @@ class EmptyDB:
             storage_key="organizations/17/17/sample.pdf",
         )
 
-    def query(self, model):
+    def query(self, *entities):
+        model = entities[0] if len(entities) == 1 else entities
         if model is Document:
             rows = [self.document]
-        elif model is DocumentProcessingGeneration.id:
-            rows = [SimpleNamespace(id="generation-17")]
+        elif model == (
+            DocumentProcessingGeneration.document_id,
+            DocumentProcessingGeneration.id,
+        ):
+            rows = [
+                SimpleNamespace(
+                    document_id=17,
+                    id="generation-17",
+                )
+            ]
+        elif model == (
+            DocumentGenerationWriteIntent.document_id,
+            DocumentGenerationWriteIntent.generation_id,
+        ):
+            rows = [
+                SimpleNamespace(
+                    document_id=17,
+                    generation_id="generation-17",
+                )
+            ]
         else:
             rows = []
         return EmptyQuery(

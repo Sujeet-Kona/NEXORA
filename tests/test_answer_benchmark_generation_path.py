@@ -73,3 +73,30 @@ def test_answer_benchmark_uses_active_generation_chunks(monkeypatch):
     assert len(captured) == 2
     assert all(chunks is active_chunks for chunks in captured.values())
     assert db.closed is True
+
+
+def test_answer_benchmark_normalizes_ground_truth_ids_for_source_comparison(
+    monkeypatch,
+):
+    chunk = SimpleNamespace(
+        id=501,
+        document_id=41,
+        chunk_index=0,
+        text="annual leave policy",
+        page_start=1,
+        page_end=1,
+        organization_id=19,
+    )
+    monkeypatch.setattr(
+        answer_benchmark,
+        "ground_truth_chunk_ids",
+        lambda corpus, case: {"501"},
+    )
+
+    relevant = answer_benchmark._relevant_chunk_ids(
+        [chunk],
+        {41: "policy.pdf"},
+        SimpleNamespace(question="annual leave"),
+    )
+
+    assert relevant == {501}

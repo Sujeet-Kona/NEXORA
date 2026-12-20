@@ -305,6 +305,9 @@ def test_multi_question_decomposition_is_conservative_and_bounded():
         "Explain transformers clearly."
     ]
     assert split_multi_question(
+        "Explain RAG. Compare it with fine-tuning."
+    ) == ["Explain RAG", "Compare it with fine-tuning."]
+    assert split_multi_question(
         "What is the annual leave allowance, who is eligible and "
         "how many days remain after using eight days?"
     ) == [

@@ -16,10 +16,11 @@ from backend.evaluation import benchmark
 
 
 class EmptyQuery:
-    def __init__(self, model, deleted_models, updated_models):
+    def __init__(self, model, deleted_models, updated_models, update_values):
         self.model = model
         self.deleted_models = deleted_models
         self.updated_models = updated_models
+        self.update_values = update_values
 
     def join(self, *args, **kwargs):
         return self
@@ -45,6 +46,7 @@ class EmptyQuery:
 
     def update(self, values, **kwargs):
         self.updated_models.append(self.model)
+        self.update_values.append(values)
         return 0
 
 
@@ -52,6 +54,7 @@ class EmptyDB:
     def __init__(self):
         self.deleted_models = []
         self.updated_models = []
+        self.update_values = []
         self.committed = False
 
     def query(self, model):
@@ -59,6 +62,7 @@ class EmptyDB:
             model,
             self.deleted_models,
             self.updated_models,
+            self.update_values,
         )
 
     def expire_all(self):
@@ -116,6 +120,10 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
 
     assert db.committed is True
     assert Document in db.updated_models
+    assert db.update_values[0][Document.status] == "failed"
+    assert db.update_values[0][Document.processing_attempt_id] is None
+    assert db.update_values[0][Document.processing_lease_expires_at] is None
+    assert db.update_values[0][Document.active_generation_id] is None
     assert deleted_points == []
     assert DocumentGenerationChunk in db.deleted_models
     assert DocumentProcessingGeneration in db.deleted_models

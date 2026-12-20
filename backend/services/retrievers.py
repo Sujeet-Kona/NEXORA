@@ -137,17 +137,20 @@ class ActiveGenerationLexicalRetriever:
         organization_id: int,
         query: str,
         document_ids: list[int] | None = None,
+        active_chunks: list | None = None,
     ) -> list[RetrievedChunk]:
         if not query.strip():
             raise ValueError("Query cannot be empty")
         if self.limit <= 0:
             raise ValueError("Limit must be greater than zero")
 
-        chunks = get_active_generation_chunks(
-            db=db,
-            organization_id=organization_id,
-            document_ids=document_ids,
-        )
+        chunks = active_chunks
+        if chunks is None:
+            chunks = get_active_generation_chunks(
+                db=db,
+                organization_id=organization_id,
+                document_ids=document_ids,
+            )
         if not chunks:
             return []
 
@@ -209,6 +212,7 @@ class ActiveGenerationDenseRetriever:
         organization_id: int,
         query: str,
         document_ids: list[int] | None = None,
+        active_chunks: list | None = None,
     ) -> list[RetrievedChunk]:
         return retrieve_active_generation_chunks(
             db=db,
@@ -218,4 +222,5 @@ class ActiveGenerationDenseRetriever:
             qdrant_repository=self.qdrant_repository,
             limit=self.limit,
             document_ids=document_ids,
+            active_chunks=active_chunks,
         )

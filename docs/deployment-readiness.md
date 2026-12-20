@@ -2,7 +2,7 @@
 
 **Assessment date:** 2026-12-20
 **Branch under review:** `feat/frontend-production-integration`  
-**Verified head:** `54d3c3212d79e12f6e559d1786e6e76c828b2bc5`
+**Verified head:** `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`
 **Scope:** repository integration, automated verification, and remaining live
 deployment/operations work.
 
@@ -10,8 +10,8 @@ deployment/operations work.
 
 ### Repository integration CI: PASS
 
-PR #30 integration head `54d3c3212d79e12f6e559d1786e6e76c828b2bc5`
-passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#677).
+PR #30 integration head `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`
+passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678). This assessment covers the integration base only; the separate draft PR #31 is not included in that result.
 
 ### Public production deployment: NOT CLAIMED
 
@@ -50,8 +50,8 @@ availability, throughput, recovery time, or scale that has not been measured.
 The latest PR #30 integration run completed successfully:
 
 - **769 tests passed** in 149.14 seconds, with no reported failures.
-- GitHub Actions run [50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#677)
-  tested exact head `54d3c3212d79e12f6e559d1786e6e76c828b2bc5`.
+- GitHub Actions run [50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678)
+  tested exact head `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`.
 - The preceding backup recovery change at `797d40e99a57eecac37b6dcdd8b9e94696d38f43`
   also passed CI run [50507691264](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50507691264).
 - The production API image built successfully on a native ARM64 runner.

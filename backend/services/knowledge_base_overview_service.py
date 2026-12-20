@@ -102,7 +102,7 @@ _OVERVIEW_STOPWORDS = frozenset(
 
 def is_knowledge_base_overview_question(question: str) -> bool:
     """Recognize corpus/document inventory intent without catching normal facts."""
-    normalized = re.sub(r"\\s+", " ", question.lower()).strip()
+    normalized = re.sub(r"\s+", " ", question.lower()).strip()
     signals = (
         "my knowledge base",
         "our knowledge base",

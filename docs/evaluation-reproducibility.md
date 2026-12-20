@@ -63,3 +63,6 @@ The checked-in dataset is the source of truth for reproducibility. If the
 corpus, expected answers, retrieval configuration, embedding model or LLM
 configuration changes, benchmark results must be regenerated rather than
 edited manually.
+
+
+The `--live` benchmark uses a temporary organization and the generation-managed document processor. It verifies cleanup of generation chunks, generation rows, Qdrant points, write intents, cleanup jobs, audit rows, and uploaded files. Cleanup reconciliation is scoped to the temporary organization; it does not run the global tenant cleanup dispatcher. If an external Qdrant write cannot be safely reconciled within the configured timeout, the benchmark fails and preserves its durable cleanup state instead of deleting the retry record.

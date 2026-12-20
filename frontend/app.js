@@ -1,6 +1,7 @@
 const API='/api/v1';
-const state={access:null,refresh:null,user:null,orgs:[],org:null,docs:[],canManage:false,busy:false,mode:'login'};let documentPollTimer=null;let refreshPromise=null;
+const state={access:null,refresh:null,user:null,orgs:[],org:null,docs:[],canManage:false,busy:false,askController:null,mode:'login'};let documentPollTimer=null;let refreshPromise=null;
 const $=id=>document.getElementById(id);
+const initialMessagesMarkup=$('messages').innerHTML;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let toastTimer;
 function toast(message){const el=$('toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3200)}
@@ -8,16 +9,26 @@ function setError(id,msg){$(id).textContent=msg||''}
 function assertArray(value,label){if(!Array.isArray(value))throw Error('Unexpected '+label+' response from server.');return value}
 function assertObject(value,label){if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Unexpected '+label+' response from server.');return value}
 async function refreshSession(){if(!refreshPromise){const refreshToken=state.refresh;refreshPromise=(async()=>{let response;try{response=await fetch(API+'/auth/refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:refreshToken})})}catch{const err=Error('Refresh network error');err.isNetwork=true;throw err}if(!response.ok)throw Error('Refresh failed');const ct=(response.headers.get('content-type')||'').toLowerCase();if(!ct.includes('application/json'))throw Error('Unexpected refresh response');let tokens;try{tokens=await response.json()}catch{throw Error('Invalid refresh response')}if(!tokens||typeof tokens.access_token!=='string'||typeof tokens.refresh_token!=='string')throw Error('Invalid refresh response');if(state.refresh===refreshToken){state.access=tokens.access_token;state.refresh=tokens.refresh_token}})().finally(()=>{refreshPromise=null})}return refreshPromise}
-async function api(path,{method='GET',body,form,auth=true,headers={},retryRefresh=true,raw=false}={}){const requestAccess=state.access;const h={...headers};if(body!==undefined)h['Content-Type']='application/json';if(auth&&state.access)h.Authorization='Bearer '+state.access;const response=await fetch(API+path,{method,headers:h,body:form??(body===undefined?undefined:JSON.stringify(body))});if(response.status===401&&auth&&state.refresh&&retryRefresh){try{if(state.access===requestAccess)await refreshSession();if(!state.access)throw Error('No active session after refresh')}catch{signOut(false);throw Error('Your session expired. Please sign in again.')}return api(path,{method,body,form,auth,headers,retryRefresh:false,raw})}if(response.status===401&&auth&&state.refresh&&!retryRefresh){signOut(false);throw Error('Your session expired. Please sign in again.')}if(!response.ok){let msg='Request failed ('+response.status+')';try{const d=await response.json();msg=typeof d.detail==='string'?d.detail:msg}catch{}throw Error(msg)}if(response.status===204)return null;if(raw)return response;const ct=(response.headers.get('content-type')||'').toLowerCase();if(!ct.includes('application/json'))throw Error('Unexpected server response ('+(ct||'missing content-type')+').');try{return await response.json()}catch{throw Error('Invalid JSON response from server.')}}
+async function api(path,{method='GET',body,form,auth=true,headers={},retryRefresh=true,raw=false,signal}={}){const requestAccess=state.access;const h={...headers};if(body!==undefined)h['Content-Type']='application/json';if(auth&&state.access)h.Authorization='Bearer '+state.access;const response=await fetch(API+path,{method,headers:h,body:form??(body===undefined?undefined:JSON.stringify(body)),signal});if(response.status===401&&auth&&state.refresh&&retryRefresh){try{if(state.access===requestAccess)await refreshSession();if(!state.access)throw Error('No active session after refresh')}catch{signOut(false);throw Error('Your session expired. Please sign in again.')}return api(path,{method,body,form,auth,headers,retryRefresh:false,raw,signal})}if(response.status===401&&auth&&state.refresh&&!retryRefresh){signOut(false);throw Error('Your session expired. Please sign in again.')}if(!response.ok){let msg='Request failed ('+response.status+')';try{const d=await response.json();msg=typeof d.detail==='string'?d.detail:msg}catch{}throw Error(msg)}if(response.status===204)return null;if(raw)return response;const ct=(response.headers.get('content-type')||'').toLowerCase();if(!ct.includes('application/json'))throw Error('Unexpected server response ('+(ct||'missing content-type')+').');try{return await response.json()}catch{throw Error('Invalid JSON response from server.')}}
 function showAuth(){ $('auth-screen').classList.remove('hidden');$('app-shell').classList.add('hidden')}
 function showApp(){ $('auth-screen').classList.add('hidden');$('app-shell').classList.remove('hidden')}
+function resetConversation(){
+ const controller=state.askController;
+ state.askController=null;
+ state.busy=false;
+ $('send').disabled=false;
+ if(controller)controller.abort();
+ $('messages').innerHTML=initialMessagesMarkup;
+ bindSuggestions();
+ showSources([]);
+}
 function authMode(mode){state.mode=mode;const reg=mode==='register';$('auth-title').textContent=reg?'Create your account':'Sign in';$('auth-subtitle').textContent=reg?'Set up your identity to create a organization-scoped workspace.':'Continue to your organization knowledge workspace.';$('name-wrap').classList.toggle('hidden',!reg);$('full-name').required=reg;$('password').autocomplete=reg?'new-password':'current-password';$('password').minLength=reg?8:1;$('auth-submit').innerHTML=reg?'Create account <span>↗</span>':'Continue <span>↗</span>';$('auth-switch-copy').textContent=reg?'Already have an account?':'New to NEXORA?';$('auth-switch').textContent=reg?'Sign in':'Create account';setError('auth-error','')}
 $('auth-switch').addEventListener('click',()=>authMode(state.mode==='login'?'register':'login'));
 $('auth-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('auth-submit');button.disabled=true;setError('auth-error','');try{if(state.mode==='register'){await api('/auth/register',{method:'POST',auth:false,body:{email:$('email').value.trim(),full_name:$('full-name').value.trim(),password:$('password').value}});toast('Account created. Sign in to continue.');authMode('login')}else{const t=assertObject(await api('/auth/login',{method:'POST',auth:false,body:{email:$('email').value.trim(),password:$('password').value}}),'sign-in');if(typeof t.access_token!=='string'||typeof t.refresh_token!=='string')throw Error('Invalid sign-in response from server.');state.access=t.access_token;state.refresh=t.refresh_token;await boot()}}catch(err){setError('auth-error',err.message)}finally{button.disabled=false}});
-function signOut(notify=true){if(documentPollTimer){clearTimeout(documentPollTimer);documentPollTimer=null}state.access=null;state.refresh=null;state.user=null;state.org=null;state.docs=[];state.canManage=false;showAuth();if(notify)toast('Signed out.')}
+function signOut(notify=true){resetConversation();if(documentPollTimer){clearTimeout(documentPollTimer);documentPollTimer=null}state.access=null;state.refresh=null;state.user=null;state.org=null;state.docs=[];state.canManage=false;showAuth();if(notify)toast('Signed out.')}
 async function boot(){try{state.user=assertObject(await api('/auth/me'),'user profile');$('user-name').textContent=state.user.full_name||'Workspace user';$('user-email').textContent=state.user.email||'';$('user-avatar').textContent=(state.user.full_name||'N').trim().charAt(0).toUpperCase();showApp();await loadOrganizations()}catch(e){signOut(false);setError('auth-error',e.message)}}
 async function loadOrganizations(){state.orgs=assertArray(await api('/organizations?limit=200&offset=0'),'workspace list');const select=$('org-select');select.replaceChildren(new Option('Choose workspace',''));state.orgs.forEach(o=>select.add(new Option(o.name+' · #'+o.id,String(o.id))));if(state.org&&state.orgs.some(o=>o.id===state.org.id))select.value=String(state.org.id);else if(state.orgs.length){state.org=state.orgs[0];select.value=String(state.org.id)}else state.org=null;await onOrgChanged()}
-async function onOrgChanged(){const has=!!state.org;$('context-org').textContent=state.org?state.org.name:'Not selected';$('indexed-count').textContent='—';if(!has){state.docs=[];renderDocs();return}await loadDocuments()}
+async function onOrgChanged(){resetConversation();const has=!!state.org;$('context-org').textContent=state.org?state.org.name:'Not selected';$('indexed-count').textContent='—';if(!has){state.docs=[];renderDocs();return}await loadDocuments()}
 $('org-select').addEventListener('change',async e=>{state.org=state.orgs.find(o=>String(o.id)===e.target.value)||null;try{await onOrgChanged()}catch(err){toast(err.message)}});
 $('new-org').addEventListener('click',()=>{$('org-dialog').showModal();$('org-name').focus()});
 $('org-form').addEventListener('submit',async e=>{e.preventDefault();const name=$('org-name').value.trim();if(!name)return;try{const o=assertObject(await api('/organizations',{method:'POST',body:{name}}),'workspace');$('org-dialog').close();$('org-name').value='';await loadOrganizations();state.org=state.orgs.find(x=>x.id===o.id)||o;$('org-select').value=String(o.id);await onOrgChanged();toast('Workspace created.')}catch(err){toast(err.message)}});
@@ -42,9 +53,70 @@ function addMessage(role,text){const wrap=document.createElement('div');wrap.cla
 async function openSource(source){try{const chunk=assertObject(await api('/organizations/'+state.org.id+'/documents/'+source.document_id+'/chunks/'+source.chunk_id),'source passage');$('source-heading').textContent=source.document_name||('Document '+source.document_id);$('source-details').textContent='Chunk '+chunk.chunk_index+(chunk.page_start?' · Page '+chunk.page_start+(chunk.page_end&&chunk.page_end!==chunk.page_start?'–'+chunk.page_end:''):'');$('source-content').textContent=chunk.text;$('source-dialog').showModal()}catch(error){toast(error.message)}}
 function showSources(sources){const panel=$('sources');panel.replaceChildren();$('context-empty').classList.toggle('hidden',sources.length>0);sources.forEach((s,i)=>{const card=document.createElement('div');card.className='source-card';const title=document.createElement('div');title.className='source-title';title.textContent='['+s.citation_index+'] '+(s.document_name||('Document '+s.document_id));const meta=document.createElement('div');meta.className='source-meta';meta.textContent='CHUNK '+s.chunk_index+(s.page_start?' · PAGE '+s.page_start+(s.page_end&&s.page_end!==s.page_start?'–'+s.page_end:''):'');const score=document.createElement('div');score.className='source-score';score.textContent='Relevance score · '+Number(s.score).toFixed(4);const open=document.createElement('button');open.type='button';open.className='source-open';open.textContent='Open cited passage ↗';open.addEventListener('click',()=>openSource(s));card.append(title,meta,score,open);panel.append(card)})}
 function parseSSE(buffer,handler){const blocks=buffer.split(/\r?\n\r?\n/);const rest=blocks.pop();for(const block of blocks){let event='message',data=[];for(const line of block.split(/\r?\n/)){if(line.startsWith('event:'))event=line.slice(6).trim();if(line.startsWith('data:'))data.push(line.slice(5).replace(/^ /,''))}if(data.length){handler(event,JSON.parse(data.join('\n')))}}return rest}
-async function ask(question){if(!state.org){toast('Choose a workspace before asking a question.');return}if(state.busy)return;state.busy=true;$('send').disabled=true;addMessage('user',question);const answer=addMessage('assistant','');answer.textContent='Retrieving relevant context…';showSources([]);try{const response=await api('/organizations/'+state.org.id+'/query/stream',{method:'POST',body:{question},raw:true});const ct=(response.headers.get('content-type')||'').toLowerCase();if(!ct.includes('text/event-stream'))throw Error('Unexpected streaming response ('+(ct||'missing content-type')+').');if(!response.body)throw Error('Streaming is not supported by this connection.');const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='',receivedToken=false,receivedDone=false;while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});buffer=parseSSE(buffer,(event,data)=>{if(event==='token'){if(!receivedToken){answer.textContent='';receivedToken=true}answer.textContent+=data.delta;$('messages').scrollTop=$('messages').scrollHeight}else if(event==='done'){receivedDone=true;answer.textContent=data.answer||answer.textContent;showSources(Array.isArray(data.sources)?data.sources:[]);if(data.timing)toast('Answered in '+Math.round(data.timing.total_ms)+' ms')}else if(event==='error'){throw Error(data.detail||'Generation failed')}})}buffer+=decoder.decode();buffer=parseSSE(buffer+'\n\n',(event,data)=>{if(event==='token'){if(!receivedToken){answer.textContent='';receivedToken=true}answer.textContent+=data.delta;$('messages').scrollTop=$('messages').scrollHeight}else if(event==='done'){receivedDone=true;answer.textContent=data.answer||answer.textContent;showSources(Array.isArray(data.sources)?data.sources:[]);if(data.timing)toast('Answered in '+Math.round(data.timing.total_ms)+' ms')}else if(event==='error'){throw Error(data.detail||'Generation failed')}});if(!receivedDone)answer.textContent=receivedToken?'The answer stream ended before completion. Please try again.':'No answer was returned. Check the selected workspace and document processing status.'}catch(e){answer.textContent='I could not complete that request. '+e.message;toast(e.message)}finally{state.busy=false;$('send').disabled=false;$('question').focus()}}
+async function ask(question){
+ if(!state.org){toast('Choose a workspace before asking a question.');return}
+ if(state.busy)return;
+ const controller=new AbortController();
+ state.askController=controller;
+ state.busy=true;
+ $('send').disabled=true;
+ addMessage('user',question);
+ const answer=addMessage('assistant','');
+ answer.textContent='Retrieving relevant context…';
+ showSources([]);
+ let activeReader=null;
+ try{
+  const response=await api('/organizations/'+state.org.id+'/query/stream',{method:'POST',body:{question},raw:true,signal:controller.signal});
+  const ct=(response.headers.get('content-type')||'').toLowerCase();
+  if(!ct.includes('text/event-stream'))throw Error('Unexpected streaming response ('+(ct||'missing content-type')+').');
+  if(!response.body)throw Error('Streaming is not supported by this connection.');
+  const reader=response.body.getReader();
+  activeReader=reader;
+  const decoder=new TextDecoder();
+  let buffer='',receivedToken=false,receivedDone=false;
+  const handleEvent=(event,data)=>{
+   if(event==='token'){
+    if(!receivedToken){answer.textContent='';receivedToken=true}
+    answer.textContent+=data.delta;
+    $('messages').scrollTop=$('messages').scrollHeight;
+   }else if(event==='done'){
+    receivedDone=true;
+    answer.textContent=data.answer||answer.textContent;
+    showSources(Array.isArray(data.sources)?data.sources:[]);
+    if(data.timing)toast('Answered in '+Math.round(data.timing.total_ms)+' ms');
+   }else if(event==='error'){
+    throw Error(data.detail||'Generation failed');
+   }
+  };
+  while(true){
+   const {value,done}=await reader.read();
+   if(done)break;
+   buffer+=decoder.decode(value,{stream:true});
+   buffer=parseSSE(buffer,handleEvent);
+  }
+  buffer+=decoder.decode();
+  buffer=parseSSE(buffer+'\n\n',handleEvent);
+  if(!receivedDone)answer.textContent=receivedToken?'The answer stream ended before completion. Please try again.':'No answer was returned. Check the selected workspace and document processing status.';
+ }catch(error){
+  if(activeReader){
+   try{await activeReader.cancel()}catch{}
+  }
+  if(state.askController===controller){
+   answer.textContent='I could not complete that request. '+error.message;
+   toast(error.message);
+  }
+ }finally{
+  if(state.askController===controller){
+   state.askController=null;
+   state.busy=false;
+   $('send').disabled=false;
+   $('question').focus();
+  }
+ }
+}
 $('ask-form').addEventListener('submit',e=>{e.preventDefault();const q=$('question').value.trim();if(!q)return;$('question').value='';ask(q)});$('question').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('ask-form').requestSubmit()}});
-document.querySelectorAll('.suggestion').forEach(b=>b.addEventListener('click',()=>{if(!state.org){toast('Choose a workspace first.');return}$('question').value=b.textContent;ask($('question').value);$('question').value=''}));
+function bindSuggestions(){document.querySelectorAll('.suggestion').forEach(b=>b.addEventListener('click',()=>{if(!state.org){toast('Choose a workspace first.');return}$('question').value=b.textContent;ask($('question').value);$('question').value=''}))}
+bindSuggestions();
 $('logout').addEventListener('click',async()=>{try{if(state.refresh)await api('/auth/logout',{method:'POST',body:{refresh_token:state.refresh}})}catch{}signOut()});
 $('source-close').addEventListener('click',()=>$('source-dialog').close());
 showAuth()

@@ -261,6 +261,31 @@ def test_throttle_is_per_email():
     assert throttle.is_locked("b@example.com") is False
 
 
+
+def test_throttle_read_methods_acquire_shared_lock():
+    throttle, _clock = _throttle()
+    
+    class TrackingLock:
+        def __init__(self):
+            self.acquisitions = 0
+
+        def __enter__(self):
+            self.acquisitions += 1
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+    lock = TrackingLock()
+    throttle._lock = lock
+
+    assert throttle.seconds_until_unlock("user@example.com") == 0
+    assert lock.acquisitions == 1
+
+    assert throttle.is_locked("user@example.com") is False
+    assert lock.acquisitions == 2
+
+
 # --- M2b: throttle wired into the login service ---
 
 

@@ -43,17 +43,20 @@ class LoginThrottle:
         return self._now() < record["locked_until"]
 
     def seconds_until_unlock(self, email: str) -> int:
-        record = self._records.get(email)
+        # Reads must share the same lock as failure registration/reset. Login
+        # endpoints run concurrently in FastAPI's thread pool.
+        with self._lock:
+            record = self._records.get(email)
 
-        if record is None:
-            return 0
+            if record is None:
+                return 0
 
-        remaining = record["locked_until"] - self._now()
+            remaining = record["locked_until"] - self._now()
 
-        if remaining <= 0:
-            return 0
+            if remaining <= 0:
+                return 0
 
-        return math.ceil(remaining)
+            return math.ceil(remaining)
 
     def is_locked(self, email: str) -> bool:
         return self.seconds_until_unlock(email) > 0

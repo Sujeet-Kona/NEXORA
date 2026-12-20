@@ -8,7 +8,7 @@ in NEXORA today, with where each lives in the code.
 | Area | Control | Status |
 |------|---------|--------|
 | Password storage | Argon2 (`pwdlib` recommended) | Implemented |
-| Login timing | Constant-time (always one Argon2 verify, dummy hash for unknown users) | Implemented |
+| Login timing | Dummy-hash Argon2 verification for unknown users; reduces obvious timing differences but is not a strict constant-time endpoint guarantee | Implemented |
 | Brute force | Per-email in-process throttle → 429 + `Retry-After` | Implemented |
 | Expensive endpoints | Bounded per-user/org upload and RAG throttles; OpenRouter daily guard | Implemented, process-local |
 | Access tokens | JWT HS256, `exp` required, 30-min default; no `jti` denylist | Implemented, short-lived |
@@ -27,9 +27,11 @@ in NEXORA today, with where each lives in the code.
 ## Passwords and login
 
 - **Argon2** hashing; plaintext never stored.
-- A precomputed **dummy hash** ensures login always does exactly one Argon2
-  verification, so response time does not reveal whether an email is registered
-  (no account enumeration).
+- A precomputed **dummy hash** ensures known and unknown accounts each
+  perform one Argon2 verification. This reduces the obvious timing difference
+  caused by skipping password hashing for unknown accounts; it is not a strict
+  constant-time guarantee for the full request, whose database, scheduling, and
+  network timings can still vary.
 - Failed login → throttle records a failure, `login.failure` audit event, and a
   uniform **401**. The throttle (`login_throttle.py`) is thread-safe, in-process,
   caps tracked emails at 10,000, and uses an injectable clock for tests. After

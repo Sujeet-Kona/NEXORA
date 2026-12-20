@@ -1,8 +1,16 @@
 """Tenant-scoped, paginated knowledge-base overview queries."""
+from collections import Counter
+import re
+
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from backend.db.models import Document, DocumentProcessingGeneration, DocumentStatus
+from backend.db.models import (
+    Document,
+    DocumentGenerationChunk,
+    DocumentProcessingGeneration,
+    DocumentStatus,
+)
 
 
 def get_knowledge_base_overview_page(
@@ -78,3 +86,150 @@ def get_knowledge_base_overview_page(
         "has_more": offset + len(documents) < total,
         "documents": documents,
     }
+
+
+_OVERVIEW_STOPWORDS = frozenset(
+    "about across all are covered discuss document documents give have how "
+    "important information in is main me my of on uploaded what which".split()
+)
+
+
+def is_knowledge_base_overview_question(question: str) -> bool:
+    """Recognize corpus/document inventory intent without catching normal facts."""
+    normalized = re.sub(r"\\s+", " ", question.lower()).strip()
+    signals = (
+        "knowledge base",
+        "my documents",
+        "our documents",
+        "uploaded documents",
+        "documents i've uploaded",
+        "documents i have uploaded",
+        "which documents",
+        "which document",
+        "what documents",
+        "across all documents",
+        "topics covered",
+        "main subjects",
+        "concepts covered",
+        "overview of each document",
+    )
+    return any(signal in normalized for signal in signals)
+
+
+def get_knowledge_base_overview_evidence(
+    db: Session,
+    *,
+    organization_id: int,
+    question: str,
+    document_ids: list[int] | None = None,
+    max_documents: int = 12,
+) -> tuple[list, dict]:
+    """Aggregate active generation summaries in bounded SQL pages.
+
+    Only a bounded set of document summaries is retained for generation. Topic
+    frequencies are aggregated incrementally across pages, so the full corpus
+    is never materialized in application memory.
+    """
+    from backend.services.retrieval_service import RetrievedChunk
+
+    if not 1 <= max_documents <= 20:
+        raise ValueError("max_documents must be between one and twenty")
+
+    terms = [
+        token for token in re.findall(r"[a-z][a-z0-9-]{2,}", question.lower())
+        if token not in _OVERVIEW_STOPWORDS
+    ]
+    topic_query = len(terms) > 0 and any(
+        phrase in question.lower()
+        for phrase in ("which documents", "which document", "about", "discuss")
+    )
+    selected = []
+    topic_counts = Counter()
+    offset = 0
+    page_size = 100
+    total_documents = 0
+    ready_documents = 0
+
+    while True:
+        page = get_knowledge_base_overview_page(
+            db,
+            organization_id=organization_id,
+            offset=offset,
+            limit=page_size,
+        )
+        total_documents = page["total_documents"]
+        ready_documents = page["ready_documents"]
+        if not page["documents"]:
+            break
+        for item in page["documents"]:
+            topic_counts.update(item["topics"])
+            if item["status"] != DocumentStatus.READY.value or not item["summary"]:
+                continue
+            searchable = " ".join([item["summary"], *item["topics"]]).lower()
+            if topic_query and not all(term in searchable for term in terms):
+                continue
+            if len(selected) < max_documents:
+                selected.append(item)
+        offset += len(page["documents"])
+        if not page["has_more"]:
+            break
+
+    selected_ids = [item["document_id"] for item in selected]
+    chunk_rows = []
+    if selected_ids:
+        chunk_rows = (
+            db.query(
+                DocumentGenerationChunk.id,
+                DocumentGenerationChunk.document_id,
+                DocumentGenerationChunk.organization_id,
+                DocumentGenerationChunk.chunk_index,
+                DocumentGenerationChunk.page_start,
+                DocumentGenerationChunk.page_end,
+                DocumentGenerationChunk.generation_id,
+                Document.name,
+            )
+            .join(
+                Document,
+                (Document.id == DocumentGenerationChunk.document_id)
+                & (Document.organization_id == DocumentGenerationChunk.organization_id)
+                & (Document.active_generation_id == DocumentGenerationChunk.generation_id),
+            )
+            .filter(
+                Document.organization_id == organization_id,
+                Document.id.in_(selected_ids),
+                DocumentGenerationChunk.chunk_index == 0,
+            )
+            .all()
+        )
+    chunk_by_document = {row.document_id: row for row in chunk_rows}
+
+    evidence = []
+    for item in selected:
+        row = chunk_by_document.get(item["document_id"])
+        if row is None:
+            continue
+        evidence.append(
+            RetrievedChunk(
+                chunk_id=row.id,
+                document_id=row.document_id,
+                organization_id=row.organization_id,
+                chunk_index=row.chunk_index,
+                text=item["summary"],
+                score=1.0,
+                page_start=row.page_start,
+                page_end=row.page_end,
+                document_name=row.name,
+                generation_id=row.generation_id,
+            )
+        )
+
+    metadata = {
+        "total_documents": total_documents,
+        "ready_documents": ready_documents,
+        "top_topics": [
+            topic for topic, _count in topic_counts.most_common(20)
+        ],
+        "matched_documents": len(evidence),
+        "topic_query": topic_query,
+    }
+    return evidence, metadata

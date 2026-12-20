@@ -11,6 +11,7 @@ class FakeChunk:
         organization_id=2,
         page_start=None,
         page_end=None,
+        generation_id=None,
     ):
         self.id = chunk_id
         self.document_id = document_id
@@ -19,6 +20,7 @@ class FakeChunk:
         self.organization_id = organization_id
         self.page_start = page_start
         self.page_end = page_end
+        self.generation_id = generation_id
 
 
 def test_bm25_index_is_cached_and_invalidated(monkeypatch):
@@ -345,3 +347,98 @@ def test_bm25_cached_chunks_survive_the_loading_session_closing(
 
     with pytest.raises(FrozenInstanceError):
         results[0][0].text = "mutated cached content"
+
+
+
+def test_active_generation_bm25_index_is_signature_cached_and_tenant_scoped():
+    chunks = [
+        FakeChunk(
+            101,
+            10,
+            0,
+            "annual leave policy",
+            generation_id="generation-a",
+        ),
+        FakeChunk(
+            102,
+            10,
+            1,
+            "vacation allowance policy",
+            generation_id="generation-a",
+        ),
+    ]
+    bm25_service._active_cache.clear()
+
+    try:
+        first = bm25_service.get_active_generation_bm25_index(2, chunks)
+        second = bm25_service.get_active_generation_bm25_index(2, chunks)
+        other_tenant = bm25_service.get_active_generation_bm25_index(3, chunks)
+
+        assert first is second
+        assert other_tenant is not first
+        assert isinstance(first.chunks[0], bm25_service.BM25Chunk)
+        assert first.chunks[0] is not chunks[0]
+        assert first.chunks[0].generation_id == "generation-a"
+
+        replaced = [
+            FakeChunk(
+                101,
+                10,
+                0,
+                "annual leave policy",
+                generation_id="generation-b",
+            ),
+            FakeChunk(
+                102,
+                10,
+                1,
+                "vacation allowance policy",
+                generation_id="generation-b",
+            ),
+        ]
+        replacement_index = bm25_service.get_active_generation_bm25_index(
+            2,
+            replaced,
+        )
+        assert replacement_index is not first
+
+        bm25_service.invalidate_bm25_index(2)
+        after_invalidation = bm25_service.get_active_generation_bm25_index(
+            2,
+            chunks,
+        )
+        assert after_invalidation is not first
+        assert bm25_service.get_active_generation_bm25_index(
+            3,
+            chunks,
+        ) is other_tenant
+    finally:
+        bm25_service._active_cache.clear()
+
+
+def test_active_generation_bm25_index_does_not_cache_oversized_corpora(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        bm25_service,
+        "_MAX_ACTIVE_INDEX_CHARACTERS",
+        10,
+    )
+    chunks = [
+        FakeChunk(
+            201,
+            20,
+            0,
+            "a corpus that exceeds the configured cache limit",
+            generation_id="generation-large",
+        )
+    ]
+
+    bm25_service._active_cache.clear()
+    try:
+        first = bm25_service.get_active_generation_bm25_index(2, chunks)
+        second = bm25_service.get_active_generation_bm25_index(2, chunks)
+
+        assert first is not second
+    finally:
+        bm25_service._active_cache.clear()

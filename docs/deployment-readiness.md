@@ -11,7 +11,7 @@ deployment/operations work.
 ### Repository integration CI: PASS
 
 PR #30 integration head `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`
-passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678). This assessment covers the integration base only; the separate draft PR #31 is not included in that result.
+passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678). Draft PR #31 is stacked on that branch and remains unmerged. Its earlier CI run #713 passed 791 tests and the Compose, migration, Ruff, `pip-audit`, offline benchmark, and ARM64 steps on an earlier PR #31 commit. The current reviewed head's exact CI run #773 is queued; the earlier green run is not evidence for the current head.
 
 ### Public production deployment: NOT CLAIMED
 
@@ -81,10 +81,9 @@ retrieval benchmark must also be rerun after reindexing with the repeated-source
 chunk preservation fix before the published 220-chunk result is treated as current.
 
 
-### Last measured live retrieval evaluation baseline (before chunker correction)
+### Historical live retrieval evaluation baseline (legacy path)
 
-The last measured benchmark used the production document-processing path and
-reported:
+The historical baseline was produced by the legacy `DocumentChunk` ingestion/retrieval path, not the current generation-managed production RAG path. It reported:
 
 - 16 benchmark documents
 - 220 processed chunks (pre repeated-passage preservation correction)
@@ -92,7 +91,7 @@ reported:
 - BM25, dense retrieval, RRF, cross-encoder reranking, and full hybrid variants
 - cleanup verification after the run
 
-Last measured headline result (not revalidated after the chunker correction):
+Historical legacy-path headline result (not current production-path metrics):
 
 | Configuration | Recall@1 | Recall@5 | Recall@10 | Precision@10 | MRR |
 |---|---:|---:|---:|---:|---:|
@@ -107,7 +106,7 @@ aggregate retrieval metrics over RRF.
 
 ### Cleanup verification
 
-The last measured live benchmark reported zero leftovers for:
+The historical legacy-path benchmark reported zero leftovers for:
 
 - benchmark documents
 - benchmark chunks
@@ -115,7 +114,7 @@ The last measured live benchmark reported zero leftovers for:
 - benchmark users
 - Qdrant points
 
-This confirms that the temporary benchmark data was removed after evaluation.
+This confirms that the temporary data was removed in that historical legacy-path run. The corrected generation-aware benchmark now uses durable document-cleanup tombstones, worker fencing, and scoped cleanup jobs, but its live cleanup has not yet been executed against the local model/runtime stack.
 
 ## 3. Security readiness
 
@@ -197,8 +196,7 @@ The live retrieval benchmark is an engineering baseline, not a production SLA.
 - The cross-encoder is not claimed to improve retrieval unless a future measured
   benchmark demonstrates that improvement.
 
-Historical answer-quality runs remain documented as historical evidence and are
-not substituted for the current retrieval benchmark.
+Historical answer-quality runs remain documented as historical evidence. The corrected generation-aware answer benchmark has not yet been executed; it must not be substituted with the legacy retrieval figures.
 
 ## 6. Deployment requirements for real traffic
 
@@ -221,6 +219,8 @@ to the student project itself.
 
 ## 7. Final assessment
 
+**Current verdict: NOT READY.** The current feature-branch head has not yet completed exact-head CI, and the generation-aware live RAG benchmark and live deployment workflows remain unverified.
+
 NEXORA should be presented as:
 
 > **A production-oriented, multi-tenant RAG backend with tested security,
@@ -233,6 +233,4 @@ It should **not** be presented as:
 - a measured high-throughput service,
 - or a system with universally proven answer accuracy.
 
-For the project portfolio and resume, the engineering baseline is complete.
-Further work should only be added when it serves a specific learning or
-production requirement.
+The repository is a substantial production-oriented engineering prototype, not a verified production service. Draft PR #31 still requires exact-head CI, a live generation-aware retrieval/answer benchmark, full live-stack browser/API workflows, target-host resource testing, and an isolated backup/restore drill. Do not describe NEXORA as production-ready or as serving real customers until those checks are completed.

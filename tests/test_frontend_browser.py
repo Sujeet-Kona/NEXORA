@@ -76,15 +76,15 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
                 body=json.dumps(organizations),
             )
         elif path == "/organizations" and method == "POST":
-            organizations[:] = [{"id": 11, "name": "Browser Demo"}]
+            organizations[:] = [{"id": 11, "name": "Browser Demo"}, {"id": 12, "name": "Second Workspace"}]
             route.fulfill(
                 status=201,
                 content_type="application/json",
                 body=json.dumps(organizations[0]),
             )
-        elif path.endswith("/organizations/11/members"):
+        elif path.endswith("/organizations/11/members") or path.endswith("/organizations/12/members"):
             route.fulfill(json=[{"user_id": 7, "role": "owner"}])
-        elif path.endswith("/organizations/11/documents") and method == "GET":
+        elif (path.endswith("/organizations/11/documents") or path.endswith("/organizations/12/documents")) and method == "GET":
             route.fulfill(
                 status=200,
                 content_type="application/json",
@@ -161,6 +161,12 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
         page.route("**/api/v1/**", api_mock)
         try:
             page.goto(frontend_server, wait_until="domcontentloaded")
+            assert page.locator("html").evaluate(
+                "element => getComputedStyle(element).colorScheme"
+            ) == "light"
+            assert page.locator("body").evaluate(
+                "element => getComputedStyle(element).backgroundColor"
+            ) == "rgb(245, 248, 253)"
             assert page.locator("script[src='/static/app.js']").count() == 1
             assert page.locator("#password").evaluate("element => element.minLength") == 1
             page.locator("#auth-switch").click()
@@ -220,6 +226,13 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.get_by_text(
                 "The answer stream ended before completion. Please try again."
             ).wait_for()
+
+            page.locator("#org-select").select_option("12")
+            page.wait_for_function(
+                "document.querySelector('#context-org')?.textContent === 'Second Workspace'"
+            )
+            page.get_by_text("Your knowledge, connected.").wait_for()
+            assert page.locator("#sources").locator(".source-card").count() == 0
 
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.locator("#org-select").is_visible()

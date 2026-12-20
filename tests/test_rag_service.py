@@ -359,3 +359,149 @@ def test_stream_multi_question_retrieves_each_part_and_keeps_one_done_event():
     assert [event["type"] for event in events].count("done") == 1
     assert events[-1]["sources"][0].chunk_id == 101
     assert "Answer each distinct request separately" in llm.user_prompts[0]
+
+
+def _seed_active_overview_document(db, email, name, summary, topics):
+    from backend.db.models import (
+        DocumentGenerationChunk,
+        DocumentProcessingGeneration,
+        DocumentStatus,
+    )
+    from backend.repositories.document_repository import create_document
+    from tests.document_processing_service_cases import (
+        create_organization_service,
+        create_user,
+    )
+
+    user = create_user(db, email, "RAG Overview Test")
+    organization = create_organization_service(
+        db=db, name=f"RAG Overview {email}", user_id=user.id
+    )
+    document = create_document(
+        db=db,
+        organization_id=organization.id,
+        uploaded_by=user.id,
+        name=name,
+        storage_key=f"overview/{name}",
+        content_type="application/pdf",
+    )
+    generation_id = f"overview-generation-{document.id}"
+    document.status = DocumentStatus.READY
+    document.active_generation_id = generation_id
+    db.add(DocumentProcessingGeneration(
+        id=generation_id,
+        document_id=document.id,
+        organization_id=organization.id,
+        attempt_id=f"overview-attempt-{document.id}",
+        status="active",
+        summary=summary,
+        topics=topics,
+    ))
+    db.flush()
+    db.add(DocumentGenerationChunk(
+        generation_id=generation_id,
+        document_id=document.id,
+        organization_id=organization.id,
+        chunk_index=0,
+        page_start=1,
+        page_end=1,
+        text=summary,
+    ))
+    db.commit()
+    return organization, document
+
+
+def test_rag_answers_knowledge_base_overview_from_active_summaries(db):
+    organization, document = _seed_active_overview_document(
+        db,
+        "rag-overview@example.com",
+        "transformers.pdf",
+        "Transformers use self-attention and positional encodings.",
+        ["transformers", "self-attention", "positional"],
+    )
+
+    result = answer_question(
+        db=db,
+        organization_id=organization.id,
+        question="Summarise my knowledge base.",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=FakeLLM(),
+    )
+
+    assert result.sources
+    assert result.sources[0].document_id == document.id
+    assert result.sources[0].document_name == "transformers.pdf"
+    assert "Transformers use self-attention" in result.sources[0].text
+
+
+def test_rag_lists_uploaded_documents_without_calling_llm(db):
+    organization, _document = _seed_active_overview_document(
+        db,
+        "rag-inventory@example.com",
+        "leave-policy.pdf",
+        "Employees receive annual leave.",
+        ["leave", "employees"],
+    )
+
+    class NoCallLLM:
+        last_usage = None
+
+        def generate(self, **kwargs):
+            raise AssertionError("Inventory questions must not call the LLM")
+
+    result = answer_question(
+        db=db,
+        organization_id=organization.id,
+        question="What documents have I uploaded?",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=NoCallLLM(),
+    )
+
+    assert "leave-policy.pdf" in result.answer
+    assert result.sources == []
+    assert result.usage is None
+
+
+def test_topic_to_document_discovery_uses_document_topics(db):
+    organization, document = _seed_active_overview_document(
+        db,
+        "rag-topic@example.com",
+        "ml-handbook.pdf",
+        "Machine learning models learn patterns from data.",
+        ["machine", "learning", "models"],
+    )
+
+    result = answer_question(
+        db=db,
+        organization_id=organization.id,
+        question="Which documents discuss machine learning?",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=FakeLLM(),
+    )
+
+    assert [source.document_id for source in result.sources] == [document.id]
+
+
+def test_streamed_knowledge_base_inventory_is_consistent(db):
+    organization, _document = _seed_active_overview_document(
+        db,
+        "rag-stream-inventory@example.com",
+        "security.pdf",
+        "Access reviews are performed quarterly.",
+        ["access", "reviews"],
+    )
+    events = list(stream_answer_question(
+        db=db,
+        organization_id=organization.id,
+        question="What documents have I uploaded?",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=FakeStreamLLM(),
+    ))
+
+    assert [event["type"] for event in events] == ["token", "done"]
+    assert "security.pdf" in events[-1]["answer"]
+    assert events[-1]["sources"] == []

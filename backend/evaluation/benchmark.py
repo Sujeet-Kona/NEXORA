@@ -57,8 +57,7 @@ from backend.repositories.document_generation_repository import (
     get_active_generation_chunks,
 )
 from backend.repositories.document_lifecycle_repository import (
-    CLEANUP_GENERATION_STATES,
-    enqueue_generation_cleanup_job,
+    enqueue_document_cleanup_job,
     process_document_cleanup_job,
 )
 from backend.repositories.document_repository import (
@@ -311,12 +310,10 @@ def cleanup_live_corpus(
     organization_id: int,
     user_id: int,
 ) -> None:
-    # Do not remove durable cleanup intents while a generation write may still
-    # complete. Reconcile them first; if Qdrant remains unavailable, leave the
-    # temporary organization and its retryable jobs intact for recovery.
-    # Fence any benchmark worker before waiting for external writes. Clearing
-    # the attempt token and lease makes later claims/renewals/upserts fail their
-    # SQL ownership checks, while active write intents remain available below.
+    # Fence any benchmark worker before queuing durable document cleanup.
+    # Clearing the attempt token and lease makes later claims/renewals/upserts
+    # fail their SQL ownership checks. Retiring every generation prevents a
+    # stale worker from registering another Qdrant write intent.
     db.query(Document).filter(
         Document.organization_id == organization_id,
     ).update(
@@ -338,6 +335,37 @@ def cleanup_live_corpus(
         synchronize_session=False,
     )
     db.commit()
+    db.expire_all()
+
+    # The document cleanup tombstone owns all generations and the file key.
+    # Its worker waits for write intents, verifies Qdrant deletion, and removes
+    # storage; failures remain retryable instead of losing cleanup intent.
+    documents = (
+        db.query(Document)
+        .filter(Document.organization_id == organization_id)
+        .all()
+    )
+    for document in documents:
+        generation_ids = [
+            row.id
+            for row in (
+                db.query(DocumentProcessingGeneration.id)
+                .filter(
+                    DocumentProcessingGeneration.document_id == document.id,
+                    DocumentProcessingGeneration.organization_id
+                    == organization_id,
+                )
+                .all()
+            )
+        ]
+        enqueue_document_cleanup_job(
+            db,
+            document.id,
+            organization_id,
+            generation_ids,
+            document.storage_key,
+        )
+    db.commit()
 
     cleanup_deadline = time.monotonic() + max(
         60,
@@ -348,34 +376,6 @@ def cleanup_live_corpus(
     while True:
         db.expire_all()
         now = datetime.now(timezone.utc).replace(tzinfo=None)
-        orphaned_generations = (
-            db.query(DocumentProcessingGeneration)
-            .join(
-                Document,
-                Document.id == DocumentProcessingGeneration.document_id,
-            )
-            .filter(
-                DocumentProcessingGeneration.organization_id
-                == organization_id,
-                Document.organization_id == organization_id,
-                DocumentProcessingGeneration.status.in_(
-                    CLEANUP_GENERATION_STATES
-                ),
-                Document.active_generation_id.is_distinct_from(
-                    DocumentProcessingGeneration.id
-                ),
-            )
-            .all()
-        )
-        for generation in orphaned_generations:
-            enqueue_generation_cleanup_job(
-                db,
-                generation.id,
-                generation.document_id,
-                organization_id,
-            )
-        db.commit()
-
         due_job_ids = [
             row.id
             for row in (
@@ -442,61 +442,11 @@ def cleanup_live_corpus(
             raise RuntimeError(
                 "Benchmark cleanup is blocked by pending generation cleanup "
                 "jobs, processing leases, or active Qdrant write intents; "
-                "durable recovery state "
-                "has been preserved."
+                "durable recovery state has been preserved."
             )
         time.sleep(0.5)
 
-    documents = (
-        db.query(Document)
-        .filter(Document.organization_id == organization_id)
-        .all()
-    )
-
     qdrant_repository.ensure_collection()
-    for document in documents:
-        qdrant_repository.delete_document_chunks(
-            document_id=document.id,
-            organization_id=organization_id,
-        )
-        if document.storage_key:
-            storage.delete(document.storage_key)
-
-    db.query(DocumentGenerationChunk).filter(
-        DocumentGenerationChunk.organization_id == organization_id,
-    ).delete(synchronize_session=False)
-    db.query(DocumentProcessingGeneration).filter(
-        DocumentProcessingGeneration.organization_id == organization_id,
-    ).delete(synchronize_session=False)
-    db.query(DocumentGenerationWriteIntent).filter(
-        DocumentGenerationWriteIntent.organization_id == organization_id,
-    ).delete(synchronize_session=False)
-    db.query(DocumentCleanupJob).filter(
-        DocumentCleanupJob.organization_id == organization_id,
-    ).delete(synchronize_session=False)
-    db.query(AuditLog).filter(
-        or_(
-            AuditLog.organization_id == organization_id,
-            AuditLog.actor_user_id == user_id,
-        ),
-    ).delete(synchronize_session=False)
-    db.query(DocumentChunk).filter(
-        DocumentChunk.organization_id == organization_id,
-    ).delete(synchronize_session=False)
-    db.query(Document).filter(
-        Document.organization_id == organization_id,
-    ).delete(synchronize_session=False)
-    db.query(OrganizationMembership).filter(
-        OrganizationMembership.organization_id == organization_id,
-    ).delete(synchronize_session=False)
-    db.query(Organization).filter(
-        Organization.id == organization_id,
-    ).delete(synchronize_session=False)
-    db.query(User).filter(User.id == user_id).delete(
-        synchronize_session=False,
-    )
-    db.commit()
-
     invalidate_bm25_index(organization_id)
     invalidate_query_vocabulary(organization_id)
 

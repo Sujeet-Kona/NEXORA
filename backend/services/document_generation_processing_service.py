@@ -36,6 +36,7 @@ from backend.repositories.document_lifecycle_repository import (
     finish_generation_write_intent,
 )
 from backend.services.storage import LocalStorage
+from backend.services.query_normalization_service import invalidate_query_vocabulary
 
 logger = logging.getLogger(LOGGER_NAME)
 
@@ -282,6 +283,7 @@ def process_document_generation(
             locked_document.word_count = extracted.word_count
             locked_document.character_count = extracted.character_count
         db.commit()
+        invalidate_query_vocabulary(organization_id)
         return True
 
     except Exception as exc:

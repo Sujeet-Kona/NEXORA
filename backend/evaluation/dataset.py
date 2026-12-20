@@ -355,7 +355,10 @@ def load_negative_cases() -> list[NegativeCase]:
     ]
 
 
-def build_corpus_chunks() -> list[CorpusChunk]:
+def build_corpus_chunks(
+    chunk_size: int = 3000,
+    chunk_overlap: int = 400,
+) -> list[CorpusChunk]:
     chunks: list[CorpusChunk] = []
     chunk_id = 0
 
@@ -383,7 +386,11 @@ def build_corpus_chunks() -> list[CorpusChunk]:
         )
 
         for chunk_index, span in enumerate(
-            split_document(extracted_document),
+            split_document(
+                extracted_document,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+            ),
         ):
             chunk_id += 1
 

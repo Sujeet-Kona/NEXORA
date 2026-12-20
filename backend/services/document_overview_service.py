@@ -53,14 +53,23 @@ def build_document_overview(
         if len(candidate) < len(sentence):
             break
 
-    counts = Counter(
+    tokens = [
         token.lower()
         for token in _WORD.findall(text)
         if token.lower() not in _STOPWORDS and not token.isdigit()
-    )
+    ]
+    counts = Counter(tokens)
+    first_seen = {
+        term: index
+        for index, term in enumerate(tokens)
+        if term not in first_seen
+    } if False else {}
+    for index, term in enumerate(tokens):
+        first_seen.setdefault(term, index)
     topics = [
         term for term, _count in sorted(
-            counts.items(), key=lambda item: (-item[1], item[0])
+            counts.items(),
+            key=lambda item: (-item[1], first_seen[item[0]]),
         )[:max_topics]
     ]
     summary = " ".join(selected).strip() or None

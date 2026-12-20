@@ -4,9 +4,9 @@
 **Working branch:** `feat/query-normalization`  
 **Stack base:** `feat/frontend-production-integration`  
 **Base SHA:** `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`  
-**Head at checkpoint refresh:** `c435ec7e9dbe2199ee3e765b8fc2034dd8f4b54f`  
+**Reviewed code head at checkpoint refresh:** `923579aa5ef7b2953be5e3423cdbd153d04c3baa` (the following readiness/checkpoint commits are documentation-only).  
 **Working PR:** [#31](https://github.com/Sujeet-Kona/NEXORA/pull/31), draft, open, unmerged  
-**Latest exact-head CI at checkpoint:** run [#762](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50659141181), queued when recorded.
+**Latest exact-head CI at checkpoint:** run [#775](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50660066364), queued when recorded.
 
 This is a working engineering checkpoint, not a production-readiness sign-off. Statuses below describe evidence inspected so far and must be refreshed as work continues.
 
@@ -23,8 +23,8 @@ This is a working engineering checkpoint, not a production-readiness sign-off. S
 | 7. Frontend/backend integration | PARTIAL | Same-origin UI supports authentication, workspace management, PDF/DOCX upload/replacement/deletion, status polling, streamed chat, and source-passage preview. Added stream cancellation and conversation/source reset on workspace switch or sign-out. Browser tests use mocked API responses; a complete journey against live PostgreSQL/Qdrant is not established. |
 | 8. Blue UI/UX redesign | IN PROGRESS | Added a blue/white design system, refined auth/workspace/chat/library spacing and typography, improved muted-text contrast, and aligned browser theme color. Browser checks cover theme tokens and tablet/mobile overflow; visual review and full accessibility audit remain pending. |
 | 9. Performance and resource management | PARTIAL | Added bounded tenant/document-scope vocabulary caching, shared active-generation chunk loading, a tenant/generation/chunk-signature BM25 index cache with size caps and lifecycle invalidation, fast cached embedding access after single initialization, and serialized cross-encoder inference. Active chunk text is still loaded from SQL per query; target-host resource profiling remains open. |
-| 10. Automated tests and CI | IN PROGRESS | CI run #713 passed on commit `0e1f1df`: 791 tests, Ruff, `pip-audit`, production Compose smoke, migrations, offline retrieval benchmark, and ARM64 image build. Latest PR #31 exact-head run #762 was queued at this checkpoint; it includes later benchmark cleanup, active BM25 cache, tenant-filtering, and reranker-failure changes. Do not attribute the earlier green run to the latest head. |
-| 11. Docker and deployment | PARTIAL | Base integration head `c07f058` passed CI run #678. PR #31 run #713 also passed production Compose smoke, migrations, `pip-audit`, Ruff, and ARM64 build on its recorded commit. Exact-head run #762 was queued. No live OCI VM, DNS/TLS, target-host inference, or external provider quota test is claimed. |
+| 10. Automated tests and CI | IN PROGRESS | CI run #713 passed on commit `0e1f1df`: 791 tests, Ruff, `pip-audit`, production Compose smoke, migrations, offline retrieval benchmark, and ARM64 image build. Latest PR #31 exact-head run #775 was queued at this checkpoint; it includes later benchmark cleanup, active BM25 cache, tenant-filtering, reranker-failure, and readiness-documentation changes. Do not attribute the earlier green run to the latest head. |
+| 11. Docker and deployment | PARTIAL | Base integration head `c07f058` passed CI run #678. PR #31 run #713 also passed production Compose smoke, migrations, `pip-audit`, Ruff, and ARM64 build on its recorded commit. Exact-head run #775 was queued. No live OCI VM, DNS/TLS, target-host inference, or external provider quota test is claimed. |
 | 12. Full end-to-end regression | NOT VERIFIED | Mocked browser tests exist. Real upload → process → query → citation → delete → restart/persistence journey against the complete deployed stack remains required. |
 | 13. Final deployment readiness | NOT READY | External deployment and operational drills remain unverified; several code-level audits are incomplete. |
 

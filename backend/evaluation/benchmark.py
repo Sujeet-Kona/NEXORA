@@ -340,30 +340,62 @@ def cleanup_live_corpus(
     # The document cleanup tombstone owns all generations and the file key.
     # Its worker waits for write intents, verifies Qdrant deletion, and removes
     # storage; failures remain retryable instead of losing cleanup intent.
+    generation_ids_by_document: dict[int, set[str]] = {}
+    generation_rows = (
+        db.query(
+            DocumentProcessingGeneration.document_id,
+            DocumentProcessingGeneration.id,
+        )
+        .filter(
+            DocumentProcessingGeneration.organization_id == organization_id,
+        )
+        .all()
+    )
+    for row in generation_rows:
+        generation_ids_by_document.setdefault(row.document_id, set()).add(
+            row.id
+        )
+
+    write_intent_rows = (
+        db.query(
+            DocumentGenerationWriteIntent.document_id,
+            DocumentGenerationWriteIntent.generation_id,
+        )
+        .filter(
+            DocumentGenerationWriteIntent.organization_id == organization_id,
+        )
+        .all()
+    )
+    for row in write_intent_rows:
+        generation_ids_by_document.setdefault(row.document_id, set()).add(
+            row.generation_id
+        )
+
     documents = (
         db.query(Document)
         .filter(Document.organization_id == organization_id)
         .all()
     )
+    document_ids = set()
     for document in documents:
-        generation_ids = [
-            row.id
-            for row in (
-                db.query(DocumentProcessingGeneration.id)
-                .filter(
-                    DocumentProcessingGeneration.document_id == document.id,
-                    DocumentProcessingGeneration.organization_id
-                    == organization_id,
-                )
-                .all()
-            )
-        ]
+        document_ids.add(document.id)
         enqueue_document_cleanup_job(
             db,
             document.id,
             organization_id,
-            generation_ids,
+            sorted(generation_ids_by_document.pop(document.id, set())),
             document.storage_key,
+        )
+
+    # Preserve cleanup coverage for write intents whose document row was
+    # already removed by an interrupted deletion.
+    for document_id, generation_ids in generation_ids_by_document.items():
+        enqueue_document_cleanup_job(
+            db,
+            document_id,
+            organization_id,
+            sorted(generation_ids),
+            None,
         )
     db.commit()
 

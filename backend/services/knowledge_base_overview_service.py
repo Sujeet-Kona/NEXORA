@@ -123,6 +123,7 @@ def is_knowledge_base_overview_question(question: str) -> bool:
         "main subjects",
         "concepts covered",
         "overview of each document",
+        "overview of each uploaded document",
     )
     return any(signal in normalized for signal in signals)
 

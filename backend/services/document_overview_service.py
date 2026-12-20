@@ -17,7 +17,8 @@ _STOPWORDS = frozenset(
     "few for from further had has have having here hers himself his how into "
     "its itself just more most not now off once only other our ours out over "
     "same should some such than that the their theirs them themselves then "
-    "there these they this those through too under until very was were what "
+    "there these they this those through too under until use used using to mix "
+    "represent contains very was were what "
     "when where which while who whom why will with would you your".split()
 )
 

@@ -233,6 +233,7 @@ def process_document(
         )
 
         invalidate_bm25_index(document.organization_id)
+        invalidate_query_vocabulary(document.organization_id)
 
     except Exception as exc:
         db.rollback()

@@ -7,6 +7,7 @@ single-process deployments.
 """
 
 from collections import OrderedDict
+from dataclasses import dataclass
 from difflib import SequenceMatcher, get_close_matches
 import re
 from threading import RLock
@@ -38,9 +39,15 @@ _PROTECTED_QUERY_WORDS = {
     "who", "why", "with", "would", "you", "your",
 }
 
+@dataclass(frozen=True, slots=True)
+class _VocabularySnapshot:
+    words: frozenset[str]
+    words_by_length: dict[int, tuple[str, ...]]
+
+
 _vocabulary_cache: OrderedDict[
     tuple[int, tuple[int, ...] | None],
-    tuple[float, frozenset[str]],
+    tuple[float, _VocabularySnapshot],
 ] = OrderedDict()
 _cache_epochs: dict[int, int] = {}
 _cache_lock = RLock()
@@ -74,12 +81,34 @@ def _is_single_adjacent_transposition(source: str, target: str) -> bool:
     )
 
 
-def normalize_query(query: str, vocabulary: set[str] | frozenset[str]) -> str:
+def _build_vocabulary_snapshot(vocabulary: set[str]) -> _VocabularySnapshot:
+    words = frozenset(word.lower() for word in vocabulary)
+    buckets: dict[int, list[str]] = {}
+    for word in words:
+        buckets.setdefault(len(word), []).append(word)
+    return _VocabularySnapshot(
+        words=words,
+        words_by_length={
+            length: tuple(sorted(values))
+            for length, values in buckets.items()
+        },
+    )
+
+
+def normalize_query(
+    query: str,
+    vocabulary: set[str] | frozenset[str] | _VocabularySnapshot,
+) -> str:
     """Correct clear misspellings using only the supplied corpus vocabulary."""
     if not query or not vocabulary:
         return query
 
-    normalized_vocabulary = {word.lower() for word in vocabulary}
+    snapshot = vocabulary if isinstance(vocabulary, _VocabularySnapshot) else None
+    normalized_vocabulary = (
+        snapshot.words
+        if snapshot is not None
+        else frozenset(word.lower() for word in vocabulary)
+    )
 
     def replace_token(match: re.Match[str]) -> str:
         original = match.group(0)
@@ -106,9 +135,16 @@ def normalize_query(query: str, vocabulary: set[str] | frozenset[str]) -> str:
         else:
             if len(token) < 3:
                 return original
+            candidate_vocabulary = normalized_vocabulary
+            if snapshot is not None:
+                candidate_vocabulary = tuple(
+                    word
+                    for length in range(max(1, len(token) - 2), len(token) + 3)
+                    for word in snapshot.words_by_length.get(length, ())
+                )
             candidates = get_close_matches(
                 token,
-                normalized_vocabulary,
+                candidate_vocabulary,
                 n=2,
                 cutoff=0.80,
             )
@@ -157,7 +193,7 @@ def _load_tenant_vocabulary(
     db: Session,
     organization_id: int,
     document_ids: list[int] | None,
-) -> frozenset[str]:
+) -> _VocabularySnapshot:
     active_chunks = get_active_generation_chunks(
         db=db,
         organization_id=organization_id,
@@ -183,7 +219,7 @@ def _load_tenant_vocabulary(
             if chunk.document_id in allowed_legacy_ids:
                 vocabulary.update(_tokens(chunk.text))
 
-    return frozenset(vocabulary)
+    return _build_vocabulary_snapshot(vocabulary)
 
 
 def normalize_query_for_tenant(
@@ -205,14 +241,19 @@ def normalize_query_for_tenant(
     cache_key = (organization_id, document_scope)
     now = time.monotonic()
 
+    cached_vocabulary = None
     with _cache_lock:
         cached = _vocabulary_cache.get(cache_key)
         if cached is not None and now - cached[0] < _CACHE_TTL_SECONDS:
             _vocabulary_cache.move_to_end(cache_key)
-            return normalize_query(query, cached[1])
-        if cached is not None:
-            _vocabulary_cache.pop(cache_key, None)
-        epoch = _cache_epochs.get(organization_id, 0)
+            cached_vocabulary = cached[1]
+        else:
+            if cached is not None:
+                _vocabulary_cache.pop(cache_key, None)
+            epoch = _cache_epochs.get(organization_id, 0)
+
+    if cached_vocabulary is not None:
+        return normalize_query(query, cached_vocabulary)
 
     vocabulary = _load_tenant_vocabulary(
         db=db,

@@ -1,6 +1,6 @@
-from dataclasses import dataclass
 import re
 import time
+from dataclasses import dataclass
 from typing import Callable, Iterator
 
 from sqlalchemy.orm import Session

@@ -156,3 +156,23 @@ def test_vocabulary_cache_isolated_by_organization(monkeypatch):
         organization_id=52,
         query="transfomrer",
     ) == "transfomrer"
+
+
+def test_cached_vocabulary_limits_fuzzy_candidates_by_token_length(monkeypatch):
+    import backend.services.query_normalization_service as service
+
+    snapshot = service._build_vocabulary_snapshot(
+        {"transformer", "attention", "policy", "a"}
+    )
+    original = service.get_close_matches
+    captured = {}
+
+    def capture_candidates(word, possibilities, **kwargs):
+        captured["words"] = set(possibilities)
+        return original(word, possibilities, **kwargs)
+
+    monkeypatch.setattr(service, "get_close_matches", capture_candidates)
+
+    assert normalize_query("tarnsformer", snapshot) == "transformer"
+    assert "policy" not in captured["words"]
+    assert "a" not in captured["words"]

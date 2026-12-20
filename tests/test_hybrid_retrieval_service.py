@@ -1,4 +1,7 @@
-﻿from unittest.mock import Mock
+﻿from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Lock
+from time import sleep
+from unittest.mock import Mock
 
 import pytest
 
@@ -693,3 +696,30 @@ def test_default_active_retrievers_share_one_generation_snapshot(monkeypatch):
     assert snapshot_calls[0]["organization_id"] == 17
     assert received_snapshots == [snapshot, snapshot]
     assert len(results) == 2
+
+
+def test_reranker_initialization_is_singleton_under_concurrency(monkeypatch):
+    import backend.services.hybrid_retrieval_service as service
+
+    initialized = []
+    initialized_lock = Lock()
+    start = Barrier(8)
+
+    class StubReranker:
+        def __init__(self):
+            sleep(0.02)
+            with initialized_lock:
+                initialized.append(self)
+
+    monkeypatch.setattr(service, "_reranker", None)
+    monkeypatch.setattr(service, "Reranker", StubReranker)
+
+    def get_instance():
+        start.wait()
+        return service.get_reranker()
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        instances = list(executor.map(lambda _: get_instance(), range(8)))
+
+    assert len(initialized) == 1
+    assert all(instance is instances[0] for instance in instances)

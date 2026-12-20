@@ -233,6 +233,8 @@ def _overview_generation_question(question: str, metadata: dict) -> str:
         "in the summaries. Cite every document-specific claim.\n"
         f"Corpus document count: {metadata['total_documents']}\n"
         f"Ready documents: {metadata['ready_documents']}\n"
+        f"Documents matching the topic request: {metadata['matched_documents']}\n"
+        f"Document summaries included in this bounded context: {metadata['included_documents']}\n"
         f"Most frequent extracted topic terms: {topics}\n"
         f"User question: {question}"
     )

@@ -97,7 +97,7 @@ def get_knowledge_base_overview_page(
 
 _OVERVIEW_STOPWORDS = frozenset(
     "about across all are covered discuss document documents give have how "
-    "important information in is main me my of on uploaded what which contains contain particular topic".split()
+    "important information in is main me my of on uploaded what which contains contain particular topic to".split()
 )
 
 
@@ -149,7 +149,7 @@ def get_knowledge_base_overview_evidence(
         raise ValueError("max_documents must be between one and twenty")
 
     terms = [
-        token for token in re.findall(r"[a-z][a-z0-9-]{2,}", question.lower())
+        token for token in re.findall(r"[a-z][a-z0-9-]{1,}", question.lower())
         if token not in _OVERVIEW_STOPWORDS
     ]
     topic_query = len(terms) > 0 and any(

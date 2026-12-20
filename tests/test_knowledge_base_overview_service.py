@@ -140,6 +140,9 @@ def test_overview_intent_classifier_avoids_general_definition_questions():
     assert not is_knowledge_base_overview_question(
         "What documents should I upload for RAG?"
     )
+    assert is_knowledge_base_overview_question(
+        "What information is available about machine learning?"
+    )
     assert not is_document_inventory_question(
         "Which documents discuss machine learning?"
     )
@@ -240,4 +243,5 @@ def test_overview_scans_multiple_pages_with_bounded_generation_context(db):
     assert metadata["matched_documents"] == 105
     assert metadata["included_documents"] == 12
     assert len(evidence) == 12
+    assert any(source.document_id > 12 for source in evidence)
     assert "shared-topic" in metadata["top_topics"]

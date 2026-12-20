@@ -39,7 +39,7 @@ def get_knowledge_base_overview_page(
     counts = dict(count_query.group_by(Document.status).all())
     total = sum(counts.values())
 
-    rows = (
+    rows_query = (
         db.query(
             Document.id,
             Document.name,
@@ -58,12 +58,11 @@ def get_knowledge_base_overview_page(
             & (DocumentProcessingGeneration.status == "active"),
         )
         .filter(Document.organization_id == organization_id)
-        .filter(
-            Document.id.in_(document_ids)
-            if document_ids is not None
-            else True
-        )
-        .order_by(Document.id.asc())
+    )
+    if document_ids is not None:
+        rows_query = rows_query.filter(Document.id.in_(document_ids))
+    rows = (
+        rows_query.order_by(Document.id.asc())
         .offset(offset)
         .limit(limit)
         .all()
@@ -212,7 +211,6 @@ def get_knowledge_base_overview_evidence(
             )
         from backend.services.document_overview_service import build_document_overview
         for item in page["documents"]:
-            topic_counts.update(item["topics"])
             if item["status"] != DocumentStatus.READY.value:
                 continue
             summary = item["summary"]
@@ -223,6 +221,7 @@ def get_knowledge_base_overview_evidence(
                 )
                 if not topics:
                     topics = fallback_topics
+            topic_counts.update(topics)
             searchable = " ".join([summary or "", *topics]).lower()
             if topic_query and (
                 not searchable or not all(term in searchable for term in terms)

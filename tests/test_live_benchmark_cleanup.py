@@ -42,10 +42,15 @@ class EmptyQuery:
         self.deleted_models.append(self.model)
         return 0
 
+    def update(self, values, **kwargs):
+        self.updated_models.append(self.model)
+        return 0
+
 
 class EmptyDB:
     def __init__(self):
         self.deleted_models = []
+        self.updated_models = []
         self.committed = False
 
     def query(self, model):
@@ -105,6 +110,7 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
     )
 
     assert db.committed is True
+    assert Document in db.updated_models
     assert deleted_points == []
     assert DocumentGenerationChunk in db.deleted_models
     assert DocumentProcessingGeneration in db.deleted_models

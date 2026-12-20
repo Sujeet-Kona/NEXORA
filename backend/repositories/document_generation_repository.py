@@ -22,6 +22,9 @@ def create_staging_generation(
     document_id: int,
     organization_id: int,
     attempt_id: str,
+    *,
+    summary: str | None = None,
+    topics: list[str] | None = None,
 ) -> str | None:
     """Create a staging generation only for the current processing owner.
 
@@ -51,6 +54,8 @@ def create_staging_generation(
             organization_id=organization_id,
             attempt_id=attempt_id,
             status="staging",
+            summary=summary,
+            topics=topics,
         )
     )
     db.flush()

@@ -19,6 +19,7 @@ def get_knowledge_base_overview_page(
     organization_id: int,
     offset: int = 0,
     limit: int = 50,
+    document_ids: list[int] | None = None,
 ) -> dict:
     """Return bounded document metadata for one authorized organization.
 
@@ -29,12 +30,12 @@ def get_knowledge_base_overview_page(
     if offset < 0 or not 1 <= limit <= 100:
         raise ValueError("Invalid overview pagination")
 
-    counts = dict(
-        db.query(Document.status, func.count(Document.id))
-        .filter(Document.organization_id == organization_id)
-        .group_by(Document.status)
-        .all()
+    count_query = db.query(Document.status, func.count(Document.id)).filter(
+        Document.organization_id == organization_id
     )
+    if document_ids is not None:
+        count_query = count_query.filter(Document.id.in_(document_ids))
+    counts = dict(count_query.group_by(Document.status).all())
     total = sum(counts.values())
 
     rows = (
@@ -56,6 +57,11 @@ def get_knowledge_base_overview_page(
             & (DocumentProcessingGeneration.status == "active"),
         )
         .filter(Document.organization_id == organization_id)
+        .filter(
+            Document.id.in_(document_ids)
+            if document_ids is not None
+            else True
+        )
         .order_by(Document.id.asc())
         .offset(offset)
         .limit(limit)
@@ -90,7 +96,7 @@ def get_knowledge_base_overview_page(
 
 _OVERVIEW_STOPWORDS = frozenset(
     "about across all are covered discuss document documents give have how "
-    "important information in is main me my of on uploaded what which".split()
+    "important information in is main me my of on uploaded what which contains contain".split()
 )
 
 
@@ -156,6 +162,7 @@ def get_knowledge_base_overview_evidence(
             organization_id=organization_id,
             offset=offset,
             limit=page_size,
+            document_ids=document_ids,
         )
         total_documents = page["total_documents"]
         ready_documents = page["ready_documents"]
@@ -163,10 +170,12 @@ def get_knowledge_base_overview_evidence(
             break
         for item in page["documents"]:
             topic_counts.update(item["topics"])
-            if item["status"] != DocumentStatus.READY.value or not item["summary"]:
+            if item["status"] != DocumentStatus.READY.value:
                 continue
-            searchable = " ".join([item["summary"], *item["topics"]]).lower()
-            if topic_query and not all(term in searchable for term in terms):
+            searchable = " ".join([item["summary"] or "", *item["topics"]]).lower()
+            if topic_query and (
+                not searchable or not all(term in searchable for term in terms)
+            ):
                 continue
             if len(selected) < max_documents:
                 selected.append(item)
@@ -186,6 +195,7 @@ def get_knowledge_base_overview_evidence(
                 DocumentGenerationChunk.page_start,
                 DocumentGenerationChunk.page_end,
                 DocumentGenerationChunk.generation_id,
+                DocumentGenerationChunk.text,
                 Document.name,
             )
             .join(
@@ -208,13 +218,19 @@ def get_knowledge_base_overview_evidence(
         row = chunk_by_document.get(item["document_id"])
         if row is None:
             continue
+        summary = item["summary"]
+        if not summary:
+            from backend.services.document_overview_service import build_document_overview
+            summary, _topics = build_document_overview(row.text)
+        if not summary:
+            summary = row.text[:1200]
         evidence.append(
             RetrievedChunk(
                 chunk_id=row.id,
                 document_id=row.document_id,
                 organization_id=row.organization_id,
                 chunk_index=row.chunk_index,
-                text=item["summary"],
+                text=summary,
                 score=1.0,
                 page_start=row.page_start,
                 page_end=row.page_end,

@@ -121,12 +121,11 @@ class EmptyDB:
         self.committed = True
 
 
-def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
+def test_live_benchmark_cleanup_fences_and_processes_scoped_document_tombstones(
     monkeypatch,
     tmp_path,
 ):
     db = EmptyDB()
-    deleted_points = []
     invalidated = []
     cleanup_jobs = []
     processed_jobs = []
@@ -137,9 +136,6 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
 
         def ensure_collection(self):
             return None
-
-        def delete_document_chunks(self, document_id, organization_id):
-            deleted_points.append((document_id, organization_id))
 
         def count(self, **kwargs):
             return SimpleNamespace(count=0)
@@ -203,7 +199,6 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
     assert db.update_values[0][Document.processing_lease_expires_at] is None
     assert db.update_values[0][Document.active_generation_id] is None
     assert db.update_values[1][DocumentProcessingGeneration.status] == "retired"
-    assert deleted_points == []
     assert DocumentGenerationChunk in db.deleted_models
     assert DocumentProcessingGeneration in db.deleted_models
     assert DocumentGenerationWriteIntent in db.deleted_models

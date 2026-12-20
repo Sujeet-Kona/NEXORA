@@ -49,6 +49,8 @@ def split_multi_question(question: str, *, max_parts: int = 4) -> list[str]:
         flags=re.IGNORECASE,
     )
     if len(parts) == 1:
+        parts = re.split(r";\\s*", normalized)
+    if len(parts) == 1:
         parts = _MULTI_PART_CLAUSE.split(normalized)
     parts = [
         re.sub(r"^and\s+", "", part.strip(" ,;"), flags=re.IGNORECASE)
@@ -67,8 +69,10 @@ def _retrieve_question_parts(
 ):
     parts = split_multi_question(question)
     merged = {}
-    for part in parts:
-        retrieval_question = part
+    for index, part in enumerate(parts):
+        retrieval_question = (
+            part if index == 0 else f"{parts[0]} {part}"
+        )
         if retrieve_fn is None and db is not None:
             retrieval_question = normalize_query_for_tenant(
                 db=db, organization_id=organization_id,

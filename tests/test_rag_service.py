@@ -287,3 +287,75 @@ def test_streaming_default_rag_uses_corrected_query_for_retrieval(monkeypatch):
     assert captured["retrieval_query"] == "what is transformer?"
     assert "transformerrrrrrrrrr" in llm.user_prompts[0]
     assert events[-1]["type"] == "done"
+
+
+def test_multi_question_decomposition_is_conservative_and_bounded():
+    from backend.services.rag_service import split_multi_question
+
+    parts = split_multi_question(
+        "What is a transformer, how does self-attention work, "
+        "and why are positional encodings required?"
+    )
+    assert parts == [
+        "What is a transformer",
+        "how does self-attention work",
+        "why are positional encodings required?",
+    ]
+    assert split_multi_question("Explain transformers clearly.") == [
+        "Explain transformers clearly."
+    ]
+    assert len(split_multi_question(
+        "What is A, how does B work, why is C needed, "
+        "compare D, and identify E?"
+    )) <= 4
+
+
+def test_multi_question_retrieves_each_part_and_deduplicates_sources():
+    from backend.services.rag_service import answer_question
+
+    queries = []
+
+    def retrieve(**kwargs):
+        queries.append(kwargs["query"])
+        return [make_chunk()]
+
+    result = answer_question(
+        db=None,
+        organization_id=2,
+        question=(
+            "What is a transformer, how does self-attention work, "
+            "and why are positional encodings required?"
+        ),
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=FakeLLM(),
+        retrieve_fn=retrieve,
+    )
+
+    assert len(queries) == 3
+    assert len(result.sources) == 1
+    assert result.sources[0].chunk_id == 101
+
+
+def test_stream_multi_question_retrieves_each_part_and_keeps_one_done_event():
+    queries = []
+    llm = FakeStreamLLM(deltas=["Part one [1]. Part two [1]."])
+
+    def retrieve(**kwargs):
+        queries.append(kwargs["query"])
+        return [make_chunk()]
+
+    events = list(stream_answer_question(
+        db=None,
+        organization_id=2,
+        question="What is RAG, compare it with fine-tuning?",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=llm,
+        retrieve_fn=retrieve,
+    ))
+
+    assert len(queries) == 2
+    assert [event["type"] for event in events].count("done") == 1
+    assert events[-1]["sources"][0].chunk_id == 101
+    assert "Answer each distinct request separately" in llm.user_prompts[0]

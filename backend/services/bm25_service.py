@@ -17,6 +17,7 @@ from threading import RLock
 from rank_bm25 import BM25Okapi
 from sqlalchemy.orm import Session
 
+from backend.db.models import DocumentChunk
 from backend.repositories.document_chunk_repository import (
     get_chunks_for_organization,
 )

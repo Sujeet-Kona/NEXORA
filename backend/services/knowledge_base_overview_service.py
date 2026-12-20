@@ -188,9 +188,15 @@ def get_knowledge_base_overview_evidence(
         if page_ids:
             legacy_rows = (
                 db.query(DocumentChunk.document_id, DocumentChunk.text)
+                .join(
+                    Document,
+                    (Document.id == DocumentChunk.document_id)
+                    & (Document.organization_id == DocumentChunk.organization_id),
+                )
                 .filter(
                     DocumentChunk.organization_id == organization_id,
                     DocumentChunk.document_id.in_(page_ids),
+                    Document.active_generation_id.is_(None),
                     DocumentChunk.chunk_index == 0,
                 )
                 .all()
@@ -209,6 +215,11 @@ def get_knowledge_base_overview_evidence(
                     & (Document.organization_id == DocumentGenerationChunk.organization_id)
                     & (Document.active_generation_id == DocumentGenerationChunk.generation_id),
                 )
+                .join(
+                    DocumentProcessingGeneration,
+                    (DocumentProcessingGeneration.id == DocumentGenerationChunk.generation_id)
+                    & (DocumentProcessingGeneration.status == "active"),
+                )
                 .filter(
                     Document.organization_id == organization_id,
                     Document.id.in_(page_ids),
@@ -219,6 +230,52 @@ def get_knowledge_base_overview_evidence(
             fallback_text.update(
                 {row.document_id: row.text for row in active_rows}
             )
+        topic_document_ids = None
+        if topic_query and page_ids:
+            active_topic_query = (
+                db.query(DocumentGenerationChunk.document_id)
+                .join(
+                    Document,
+                    (Document.id == DocumentGenerationChunk.document_id)
+                    & (Document.organization_id == DocumentGenerationChunk.organization_id)
+                    & (Document.active_generation_id == DocumentGenerationChunk.generation_id),
+                )
+                .join(
+                    DocumentProcessingGeneration,
+                    (DocumentProcessingGeneration.id == DocumentGenerationChunk.generation_id)
+                    & (DocumentProcessingGeneration.status == "active"),
+                )
+                .filter(
+                    Document.organization_id == organization_id,
+                    Document.id.in_(page_ids),
+                )
+            )
+            for term in terms:
+                active_topic_query = active_topic_query.filter(
+                    DocumentGenerationChunk.text.ilike(f"%{term}%")
+                )
+            legacy_topic_query = (
+                db.query(DocumentChunk.document_id)
+                .join(
+                    Document,
+                    (Document.id == DocumentChunk.document_id)
+                    & (Document.organization_id == DocumentChunk.organization_id),
+                )
+                .filter(
+                    DocumentChunk.organization_id == organization_id,
+                    DocumentChunk.document_id.in_(page_ids),
+                    Document.active_generation_id.is_(None),
+                )
+            )
+            for term in terms:
+                legacy_topic_query = legacy_topic_query.filter(
+                    DocumentChunk.text.ilike(f"%{term}%")
+                )
+            topic_document_ids = {
+                row.document_id for row in active_topic_query.distinct().all()
+            } | {
+                row.document_id for row in legacy_topic_query.distinct().all()
+            }
         for item in page["documents"]:
             summary = item["summary"]
             topics = item["topics"]
@@ -236,10 +293,7 @@ def get_knowledge_base_overview_evidence(
             topic_counts.update(topics)
             if len(topic_counts) > 10000:
                 topic_counts = Counter(dict(topic_counts.most_common(5000)))
-            searchable = " ".join([summary or "", *topics]).lower()
-            if topic_query and (
-                not searchable or not all(term in searchable for term in terms)
-            ):
+            if topic_query and item["document_id"] not in topic_document_ids:
                 continue
             matching_documents += 1
             # Deterministic hash-priority sampling avoids bias toward the
@@ -283,6 +337,11 @@ def get_knowledge_base_overview_evidence(
                 (Document.id == DocumentGenerationChunk.document_id)
                 & (Document.organization_id == DocumentGenerationChunk.organization_id)
                 & (Document.active_generation_id == DocumentGenerationChunk.generation_id),
+            )
+            .join(
+                DocumentProcessingGeneration,
+                (DocumentProcessingGeneration.id == DocumentGenerationChunk.generation_id)
+                & (DocumentProcessingGeneration.status == "active"),
             )
             .filter(
                 Document.organization_id == organization_id,
@@ -333,6 +392,7 @@ def get_knowledge_base_overview_evidence(
             .filter(
                 Document.organization_id == organization_id,
                 Document.id.in_(missing_chunk_ids),
+                Document.active_generation_id.is_(None),
             )
         )
         if topic_query:

@@ -539,3 +539,36 @@ def test_overview_keeps_previous_active_generation_during_replacement(db):
     )
 
     assert [source.document_id for source in result.sources] == [document.id]
+
+
+def test_empty_overview_has_consistent_streamed_and_nonstreamed_answer(db):
+    from tests.document_processing_service_cases import (
+        create_organization_service,
+        create_user,
+    )
+
+    user = create_user(db, "empty-overview@example.com", "Empty Overview")
+    organization = create_organization_service(
+        db=db, name="Empty Overview Org", user_id=user.id
+    )
+    llm = FakeStreamLLM()
+    streamed = list(stream_answer_question(
+        db=db,
+        organization_id=organization.id,
+        question="Summarise my knowledge base.",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=llm,
+    ))
+    normal = answer_question(
+        db=db,
+        organization_id=organization.id,
+        question="Summarise my knowledge base.",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=FakeLLM(),
+    )
+
+    assert streamed[-1]["answer"] == normal.answer
+    assert streamed[-1]["sources"] == normal.sources == []
+    assert llm.called is False

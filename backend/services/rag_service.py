@@ -44,7 +44,7 @@ def split_multi_question(question: str, *, max_parts: int = 4) -> list[str]:
     if max_parts < 2:
         raise ValueError("max_parts must be at least two")
     parts = re.split(
-        r"\?\s*(?=(?:what|how|why|who|which|when|where|can|could|does|do|is|are|will|would)\b)",
+        r"[?.!]\s*(?=(?:what|how|why|who|which|when|where|can|could|does|do|is|are|will|would|explain|compare|describe|identify|summari[sz]e)\b)",
         normalized,
         flags=re.IGNORECASE,
     )

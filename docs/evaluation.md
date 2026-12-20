@@ -1,14 +1,14 @@
 # Evaluation
 
-NEXORA ships two benchmark harnesses under `backend/evaluation/`. Both produce
-real measurements and clean up seeded data afterward, with a printed cleanup
-proof.
+NEXORA ships two benchmark harnesses under `backend/evaluation/`.
 
-- `benchmark.py` — retrieval quality. Offline mode evaluates BM25; `--live`
-  seeds the real production ingestion/indexing path and compares BM25, dense,
-  RRF, and reranked retrieval.
+- `benchmark.py` — retrieval quality. Offline mode evaluates BM25 directly over
+  the checked-in corpus without a database or vector store. `--live` seeds the
+  production ingestion/indexing path and compares BM25, dense, RRF, and reranked
+  retrieval; live mode prints a cleanup proof after removing seeded data.
 - `answer_benchmark.py` — end-to-end answer quality (fact, citation, refusal)
-  and latency through the live RAG pipeline.
+  and latency through the live RAG pipeline. It seeds and removes a temporary
+  organization and prints a cleanup proof.
 
 ## Current evaluation dataset
 

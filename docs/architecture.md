@@ -100,14 +100,20 @@ not own the underlying row.
 ### Ingestion (upload → searchable)
 
 1. Client uploads a file (PDF or DOCX) to an organization.
-2. The file is validated (size, content type, **magic bytes**), stored on disk
-   under a per-organization path, and a `documents` row is created with status
-   `pending`.
-3. A **FastAPI BackgroundTask** picks it up: status → `processing`, text is
-   extracted (page-aware), split into overlapping chunks with page provenance,
-   chunks are saved to Postgres, embedded with BGE-M3, and upserted to Qdrant.
-4. On success status → `ready` (with page/word/character counts). On failure
-   status → `failed` with a short, non-leaky `failure_reason`.
+2. The file is validated (size, content type, **magic bytes**), stored under a
+   per-organization path, and a `documents` row is created with status `pending`.
+3. A FastAPI background task attempts immediate dispatch. A bounded
+   database-backed polling dispatcher also rediscovers persisted pending work
+   after process restart. An atomic attempt claim establishes one worker owner.
+4. The worker extracts page-aware text, chunks it with page provenance, stages
+   generation-scoped SQL rows, embeds with BGE-M3, and upserts generation-scoped
+   points to Qdrant. Readiness is checked before a SQL-guarded active-generation
+   promotion. Retired/abandoned artifacts are cleaned by durable, retryable
+   cleanup jobs and a reconciler.
+5. On success status → `ready` (with page/word/character counts). On failure
+   status → `failed` with a short, non-leaky `failure_reason`. A previous active
+   generation can remain searchable while a replacement is processing or has
+   failed.
 
 The BM25 lexical index is built lazily per organization and invalidated when
 chunks change.

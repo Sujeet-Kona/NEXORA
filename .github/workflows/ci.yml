@@ -154,6 +154,9 @@ jobs:
         run: |
           ruff check backend tests
 
+      - name: Run offline retrieval benchmark
+        run: python -m backend.evaluation.benchmark
+
       - name: Run tests
         run: pytest -q --junitxml=test-results.xml
 

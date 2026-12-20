@@ -366,6 +366,14 @@ def test_active_generation_bm25_index_is_signature_cached_and_tenant_scoped():
             "vacation allowance policy",
             generation_id="generation-a",
         ),
+        FakeChunk(
+            103,
+            11,
+            0,
+            "private tenant content",
+            organization_id=3,
+            generation_id="foreign-generation",
+        ),
     ]
     bm25_service._active_cache.clear()
 
@@ -379,6 +387,8 @@ def test_active_generation_bm25_index_is_signature_cached_and_tenant_scoped():
         assert isinstance(first.chunks[0], bm25_service.BM25Chunk)
         assert first.chunks[0] is not chunks[0]
         assert first.chunks[0].generation_id == "generation-a"
+        assert len(first.chunks) == 2
+        assert all(chunk.organization_id == 2 for chunk in first.chunks)
 
         replaced = [
             FakeChunk(

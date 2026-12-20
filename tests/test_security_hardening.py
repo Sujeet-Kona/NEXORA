@@ -261,10 +261,9 @@ def test_throttle_is_per_email():
     assert throttle.is_locked("b@example.com") is False
 
 
-
 def test_throttle_read_methods_acquire_shared_lock():
     throttle, _clock = _throttle()
-    
+
     class TrackingLock:
         def __init__(self):
             self.acquisitions = 0

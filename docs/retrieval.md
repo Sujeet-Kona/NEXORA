@@ -45,11 +45,13 @@ chunk IDs are re-checked against PostgreSQL with the organization scope before
 the text reaches the reranker/LLM. Optional `document_ids` filtering is applied
 through the retrieval path as well.
 
-## Current live benchmark
+## Last measured live benchmark baseline (before the 2026-12-19 chunker correction)
 
-The current live benchmark uses **16 documents, 220 chunks, and 60 evaluation
-questions**. It seeds a temporary organization through the production ingestion
-and indexing path and cleans the seeded data afterward.
+The last measured live baseline used **16 documents, 220 chunks, and 60 evaluation
+questions**. It predates the 2026-12-19 repeated-passage chunker correction.
+Re-run the live benchmark after reindexing before treating these counts or
+metrics as current. The benchmark seeds a temporary organization through the
+production ingestion and indexing path and cleans the seeded data afterward.
 
 Run:
 
@@ -57,7 +59,7 @@ Run:
 HF_HUB_OFFLINE=1 .venv/bin/python -u -m backend.evaluation.benchmark --live
 ```
 
-Current measured results:
+Last measured results (historical baseline):
 
 | configuration | Recall@1 | Recall@5 | Recall@10 | Precision@10 | MRR |
 |---|---:|---:|---:|---:|---:|
@@ -70,8 +72,8 @@ Current measured results:
 ### Interpretation
 
 - **Recall@1 is 66.67% at best.** The 93.33% result is Recall@5.
-- Hybrid RRF finds the relevant evidence within the top 5 for 93.33% of the
-  evaluation questions and within the top 10 for 100% of them.
+- On this historical baseline, Hybrid RRF found relevant evidence within the
+  top 5 for 93.33% of evaluation questions and within the top 10 for 100%.
 - The cross-encoder reranker does **not** improve the current benchmark: its
   Recall@1/5/10 matches RRF and its MRR (0.7440) is slightly below RRF (0.7481).
 - Therefore NEXORA does not claim that reranking improved retrieval on the
@@ -90,7 +92,7 @@ Current measured results:
 
 ## Cleanup verification
 
-The completed current live run reported zero leftovers for:
+The recorded baseline run reported zero leftovers for:
 
 - documents
 - chunks
@@ -113,6 +115,7 @@ headline benchmark:
 
 ## Limitations
 
-The current dataset is still small compared with a real enterprise corpus. It
-contains clean labeled cases, so the benchmark should be treated as a controlled
-engineering baseline rather than a general claim about retrieval quality.
+The dataset is small compared with a real enterprise corpus and contains clean
+labeled cases. Treat these results as a historical controlled engineering
+baseline, not a current runtime measurement or a general claim about retrieval
+quality.

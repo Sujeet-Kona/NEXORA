@@ -161,4 +161,4 @@ inline/from a CDN; the other defensive response headers still apply.
   higher combined budget). A shared store (e.g. Redis) would be needed for a
   global limit — deliberately out of scope for the modular monolith.
 - Upload and RAG request throttles plus the OpenRouter daily guard are also implemented, but they are bounded and process-local. They are suitable only for the documented single-worker demo; multiple workers/replicas require a shared rate-limit store. These are not global per-IP limits.
-- CI runs `pip-audit -r requirements.txt` against the pinned production requirements. This does not cover every transitive runtime/image or deployment risk, and it is not a complete security assessment.
+- CI runs `pip-audit -r requirements-dev.txt`, covering the production requirements plus the resolved test dependency graph. This does not audit OS packages in the container image or cover every deployment risk, and it is not a complete security assessment.

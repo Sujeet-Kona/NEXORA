@@ -1,4 +1,4 @@
-﻿from backend.services import bm25_service
+from backend.services import bm25_service
 
 
 class FakeField:
@@ -302,3 +302,89 @@ def test_bm25_search_excludes_zero_score_chunks():
     )
 
     assert [chunk.id for chunk, _ in results] == [1]
+
+
+def test_bm25_cached_chunks_survive_the_loading_session_closing(
+    db,
+    session_factory,
+):
+    from dataclasses import FrozenInstanceError
+
+    import pytest
+
+    from backend.db.models import (
+        Document,
+        DocumentChunk,
+        DocumentStatus,
+        Organization,
+        User,
+    )
+    from backend.repositories.document_chunk_repository import (
+        create_document_chunks,
+    )
+
+    user = User(
+        email="bm25-detached-session@example.com",
+        full_name="BM25 Session Test",
+        password_hash="test-hash",
+    )
+    organization = Organization(name="BM25 Session Test")
+    db.add_all([user, organization])
+    db.flush()
+
+    document = Document(
+        organization_id=organization.id,
+        uploaded_by=user.id,
+        name="policy.pdf",
+        status=DocumentStatus.READY,
+    )
+    db.add(document)
+    db.flush()
+
+    stored_chunks = create_document_chunks(
+        db=db,
+        document_id=document.id,
+        organization_id=organization.id,
+        chunks=[
+            ("annual leave policy grants vacation days", 1, 2),
+            ("password security requires strong credentials", 3, 3),
+        ],
+    )
+    db.commit()
+
+    organization_id = organization.id
+    expected_chunk_id = stored_chunks[0].id
+    bm25_service.invalidate_bm25_index(organization_id)
+
+    first_session = session_factory()
+    try:
+        index = bm25_service.get_bm25_index(
+            db=first_session,
+            organization_id=organization_id,
+        )
+        assert index.chunks
+        assert not isinstance(index.chunks[0], DocumentChunk)
+        first_session.expire_all()
+    finally:
+        first_session.close()
+
+    second_session = session_factory()
+    try:
+        cached_index = bm25_service.get_bm25_index(
+            db=second_session,
+            organization_id=organization_id,
+        )
+        results = cached_index.search(query="annual leave", limit=5)
+    finally:
+        second_session.close()
+        bm25_service.invalidate_bm25_index(organization_id)
+
+    assert cached_index is index
+    assert results
+    assert results[0][0].id == expected_chunk_id
+    assert results[0][0].organization_id == organization_id
+    assert results[0][0].page_start == 1
+    assert results[0][0].page_end == 2
+
+    with pytest.raises(FrozenInstanceError):
+        results[0][0].text = "mutated cached content"

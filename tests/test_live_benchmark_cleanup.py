@@ -73,9 +73,10 @@ class EmptyDB:
         model = entities[0] if len(entities) == 1 else entities
         if model is Document:
             rows = [self.document]
-        elif model == (
-            DocumentProcessingGeneration.document_id,
-            DocumentProcessingGeneration.id,
+        elif (
+            len(entities) == 2
+            and entities[0] is DocumentProcessingGeneration.document_id
+            and entities[1] is DocumentProcessingGeneration.id
         ):
             rows = [
                 SimpleNamespace(
@@ -83,9 +84,10 @@ class EmptyDB:
                     id="generation-17",
                 )
             ]
-        elif model == (
-            DocumentGenerationWriteIntent.document_id,
-            DocumentGenerationWriteIntent.generation_id,
+        elif (
+            len(entities) == 2
+            and entities[0] is DocumentGenerationWriteIntent.document_id
+            and entities[1] is DocumentGenerationWriteIntent.generation_id
         ):
             rows = [
                 SimpleNamespace(

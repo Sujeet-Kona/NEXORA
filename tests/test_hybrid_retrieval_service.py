@@ -1,6 +1,7 @@
 ﻿from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Lock
 from time import sleep
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -24,7 +25,10 @@ from backend.services.organization_service import (
     create_organization_service,
 )
 from backend.services.retrieval_service import RetrievedChunk
-from backend.services.retrievers import LexicalRetriever
+from backend.services.retrievers import (
+    ActiveGenerationLexicalRetriever,
+    LexicalRetriever,
+)
 
 
 def make_chunk(
@@ -723,3 +727,44 @@ def test_reranker_initialization_is_singleton_under_concurrency(monkeypatch):
 
     assert len(initialized) == 1
     assert all(instance is instances[0] for instance in instances)
+
+
+
+def test_active_generation_lexical_retriever_uses_detached_cached_chunks(
+    monkeypatch,
+):
+    from backend.services import retrievers
+
+    chunks = [
+        SimpleNamespace(
+            id=301,
+            document_id=30,
+            organization_id=2,
+            chunk_index=0,
+            text="annual leave policy provides paid vacation",
+            page_start=1,
+            page_end=2,
+            generation_id="generation-30",
+        )
+    ]
+    monkeypatch.setattr(
+        retrievers,
+        "get_document_names",
+        lambda **kwargs: {30: "policy.pdf"},
+    )
+    bm25_service.invalidate_bm25_index(2)
+
+    try:
+        results = ActiveGenerationLexicalRetriever(limit=3).retrieve(
+            db=object(),
+            organization_id=2,
+            query="annual leave",
+            active_chunks=chunks,
+        )
+
+        assert len(results) == 1
+        assert results[0].chunk_id == 301
+        assert results[0].generation_id == "generation-30"
+        assert results[0].document_name == "policy.pdf"
+    finally:
+        bm25_service.invalidate_bm25_index(2)

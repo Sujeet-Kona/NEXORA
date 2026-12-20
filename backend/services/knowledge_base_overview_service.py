@@ -104,7 +104,12 @@ def is_knowledge_base_overview_question(question: str) -> bool:
     """Recognize corpus/document inventory intent without catching normal facts."""
     normalized = re.sub(r"\\s+", " ", question.lower()).strip()
     signals = (
-        "knowledge base",
+        "my knowledge base",
+        "our knowledge base",
+        "uploaded knowledge base",
+        "knowledge base overview",
+        "knowledge base summary",
+        "topics in the knowledge base",
         "my documents",
         "our documents",
         "uploaded documents",
@@ -249,3 +254,19 @@ def get_knowledge_base_overview_evidence(
         "topic_query": topic_query,
     }
     return evidence, metadata
+
+
+def is_document_inventory_question(question: str) -> bool:
+    normalized = re.sub(r"\\s+", " ", question.lower()).strip()
+    return any(
+        signal in normalized
+        for signal in (
+            "what documents",
+            "which documents",
+            "which document",
+            "list documents",
+            "documents have i uploaded",
+            "documents i've uploaded",
+            "uploaded documents",
+        )
+    )

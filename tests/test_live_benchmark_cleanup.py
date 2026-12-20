@@ -120,10 +120,12 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
 
     assert db.committed is True
     assert Document in db.updated_models
+    assert DocumentProcessingGeneration in db.updated_models
     assert db.update_values[0][Document.status] == "failed"
     assert db.update_values[0][Document.processing_attempt_id] is None
     assert db.update_values[0][Document.processing_lease_expires_at] is None
     assert db.update_values[0][Document.active_generation_id] is None
+    assert db.update_values[1][DocumentProcessingGeneration.status] == "retired"
     assert deleted_points == []
     assert DocumentGenerationChunk in db.deleted_models
     assert DocumentProcessingGeneration in db.deleted_models

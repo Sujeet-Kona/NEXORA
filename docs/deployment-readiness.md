@@ -3,15 +3,15 @@
 **Assessment date:** 2026-12-21
 **Branch under review:** `feat/query-normalization` (draft PR #31)  
 **PR base:** `feat/frontend-production-integration` at `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`  
-**Reviewed code head:** `4a2d7d112bfbc742576eb0413dc0adec789f6239`  
+**Reviewed code head:** `3c552cef6dc3683ea81e1c09535ad02736621e5b`  
 **Scope:** integration base plus retrieval, security, UI, evaluation-harness, and reliability changes on the unmerged feature branch.
 
 ## 1. Executive status
 
-### Repository integration CI: PASS
+### Repository integration CI: PREVIOUS HEAD PASS; CURRENT HEAD NOT VERIFIED
 
 PR #30 integration head `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`
-passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678). Draft PR #31 is stacked on that branch and remains unmerged. Its latest exact-head CI run [#50664068672](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50664068672) (#783) passed on `4a2d7d112bfbc742576eb0413dc0adec789f6239`: 804 tests, Ruff, `pip-audit`, production Compose API/frontend smoke checks, migrations, offline retrieval benchmark, and ARM64 image build.
+passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678). Draft PR #31 is stacked on that branch and remains unmerged. The previous PR #31 run [#50664068672](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50664068672) (#783) passed on older head `4a2d7d112bfbc742576eb0413dc0adec789f6239`: 804 tests, Ruff, `pip-audit`, production Compose API/frontend smoke checks, migrations, offline retrieval benchmark, and ARM64 image build. No GitHub Actions workflow run or combined status is currently available for the current head `3c552cef6dc3683ea81e1c09535ad02736621e5b` (checked for `pull_request` and `push`). The older run does not verify the current head.
 
 ### Public production deployment: NOT CLAIMED
 
@@ -219,7 +219,7 @@ to the student project itself.
 
 ## 7. Final assessment
 
-**Current verdict: NOT READY.** The current feature-branch head passed exact-head CI, but the generation-aware live RAG benchmark and full live-stack/deployment workflows remain unverified.
+**Current verdict: NOT READY.** The previous feature-branch head passed CI, but the current head `3c552cef6dc3683ea81e1c09535ad02736621e5b` has no verified exact-head CI result. The generation-aware live RAG benchmark and full live-stack/deployment workflows also remain unverified.
 
 NEXORA should be presented as:
 

@@ -50,9 +50,11 @@ class FakeStreamLLM:
         self.error = error
         self.called = False
         self.last_usage = usage
+        self.user_prompts = []
 
     def stream(self, *, system_prompt: str, user_prompt: str):
         self.called = True
+        self.user_prompts.append(user_prompt)
         if self.error is not None:
             raise self.error
         yield from self.deltas
@@ -207,3 +209,81 @@ def test_default_rag_retrieval_uses_active_generations(monkeypatch):
     ))
     assert events[-1]["type"] == "done"
     assert captured[-1]["use_active_generations"] is True
+
+
+def test_default_rag_uses_corrected_query_for_retrieval_but_original_for_generation(
+    monkeypatch,
+):
+    import backend.services.rag_service as rag_service
+
+    captured = {}
+    monkeypatch.setattr(
+        rag_service,
+        "normalize_query_for_tenant",
+        lambda **kwargs: "what is self attention?",
+    )
+    monkeypatch.setattr(
+        rag_service,
+        "get_legacy_document_ids",
+        lambda **kwargs: [],
+    )
+
+    def retrieve(**kwargs):
+        captured["retrieval_query"] = kwargs["query"]
+        return [make_chunk()]
+
+    def generate(**kwargs):
+        captured["generation_question"] = kwargs["question"]
+        return type("Generated", (), {"answer": "grounded", "sources": [make_chunk()]})()
+
+    monkeypatch.setattr(rag_service, "hybrid_retrieve_chunks", retrieve)
+    monkeypatch.setattr(rag_service, "generate_answer", generate)
+
+    rag_service.answer_question(
+        db=object(),
+        organization_id=2,
+        question="wha isss self attenttions?",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=FakeLLM(),
+    )
+
+    assert captured["retrieval_query"] == "what is self attention?"
+    assert captured["generation_question"] == "wha isss self attenttions?"
+
+
+def test_streaming_default_rag_uses_corrected_query_for_retrieval(monkeypatch):
+    import backend.services.rag_service as rag_service
+
+    captured = {}
+    monkeypatch.setattr(
+        rag_service,
+        "normalize_query_for_tenant",
+        lambda **kwargs: "what is transformer?",
+    )
+    monkeypatch.setattr(
+        rag_service,
+        "get_legacy_document_ids",
+        lambda **kwargs: [],
+    )
+
+    def retrieve(**kwargs):
+        captured["retrieval_query"] = kwargs["query"]
+        return [make_chunk()]
+
+    monkeypatch.setattr(rag_service, "hybrid_retrieve_chunks", retrieve)
+    llm = FakeStreamLLM(deltas=["A transformer."])
+    events = list(
+        rag_service.stream_answer_question(
+            db=object(),
+            organization_id=2,
+            question="what is transformerrrrrrrrrr?",
+            embedding_service=None,
+            qdrant_repository=None,
+            llm_client=llm,
+        )
+    )
+
+    assert captured["retrieval_query"] == "what is transformer?"
+    assert "transformerrrrrrrrrr" in llm.user_prompts[0]
+    assert events[-1]["type"] == "done"

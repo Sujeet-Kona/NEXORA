@@ -19,6 +19,7 @@ from backend.services.hybrid_retrieval_service import hybrid_retrieve_chunks
 from backend.repositories.document_generation_repository import get_legacy_document_ids
 from backend.services.llm.base import LLMClient, LLMUsage
 from backend.services.retrieval_service import RetrievedChunk
+from backend.services.query_normalization_service import normalize_query_for_tenant
 
 def _retrieve_chunks(
     *,
@@ -104,16 +105,24 @@ def answer_question(*, db: Session, organization_id: int, question: str, embeddi
         raise ValueError("Question cannot be empty")
 
     start = time.perf_counter()
-    normalized_question = question.strip()
     retrieval_start = time.perf_counter()
-    chunks = _retrieve_chunks(db=db, organization_id=organization_id, query=normalized_question, embedding_service=embedding_service, qdrant_repository=qdrant_repository, limit=retrieval_limit, document_ids=document_ids, retrieve_fn=retrieve_fn)
+    original_question = question.strip()
+    retrieval_question = original_question
+    if retrieve_fn is None and db is not None:
+        retrieval_question = normalize_query_for_tenant(
+            db=db,
+            organization_id=organization_id,
+            query=original_question,
+            document_ids=document_ids,
+        )
+    chunks = _retrieve_chunks(db=db, organization_id=organization_id, query=retrieval_question, embedding_service=embedding_service, qdrant_repository=qdrant_repository, limit=retrieval_limit, document_ids=document_ids, retrieve_fn=retrieve_fn)
     retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
 
     if usable_chunks(chunks) and before_generation is not None:
         before_generation()
 
     generation_start = time.perf_counter()
-    generated = generate_answer(question=normalized_question, chunks=chunks, llm_client=llm_client)
+    generated = generate_answer(question=original_question, chunks=chunks, llm_client=llm_client)
     generation_ms = (time.perf_counter() - generation_start) * 1000
     total_ms = (time.perf_counter() - start) * 1000
 
@@ -126,7 +135,16 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
 
     start = time.perf_counter()
     retrieval_start = time.perf_counter()
-    chunks = _retrieve_chunks(db=db, organization_id=organization_id, query=question.strip(), embedding_service=embedding_service, qdrant_repository=qdrant_repository, limit=retrieval_limit, document_ids=document_ids, retrieve_fn=retrieve_fn)
+    original_question = question.strip()
+    retrieval_question = original_question
+    if retrieve_fn is None and db is not None:
+        retrieval_question = normalize_query_for_tenant(
+            db=db,
+            organization_id=organization_id,
+            query=original_question,
+            document_ids=document_ids,
+        )
+    chunks = _retrieve_chunks(db=db, organization_id=organization_id, query=retrieval_question, embedding_service=embedding_service, qdrant_repository=qdrant_repository, limit=retrieval_limit, document_ids=document_ids, retrieve_fn=retrieve_fn)
     retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
 
     # Run quota checks before constructing StreamingResponse so a limit error
@@ -134,7 +152,14 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
     if usable_chunks(chunks) and before_generation is not None:
         before_generation()
 
-    return _stream_events(question=question, chunks=chunks, llm_client=llm_client, start=start, retrieval_ms=retrieval_ms)
+    return _stream_events(
+        question=original_question,
+        chunks=chunks,
+        llm_client=llm_client,
+        start=start,
+        retrieval_ms=retrieval_ms,
+    )
+
 
 
 def _stream_events(*, question: str, chunks: list[RetrievedChunk], llm_client: LLMClient, start: float, retrieval_ms: float) -> Iterator[dict]:

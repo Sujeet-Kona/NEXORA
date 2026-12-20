@@ -244,7 +244,7 @@ def get_knowledge_base_overview_evidence(
     selected_ids = [item["document_id"] for item in selected]
     chunk_rows = []
     if selected_ids:
-        chunk_rows = (
+        chunk_query = (
             db.query(
                 DocumentGenerationChunk.id,
                 DocumentGenerationChunk.document_id,
@@ -265,17 +265,34 @@ def get_knowledge_base_overview_evidence(
             .filter(
                 Document.organization_id == organization_id,
                 Document.id.in_(selected_ids),
-                DocumentGenerationChunk.chunk_index == 0,
             )
-            .all()
         )
-    chunk_by_document = {row.document_id: row for row in chunk_rows}
+        if topic_query:
+            for term in terms:
+                chunk_query = chunk_query.filter(
+                    DocumentGenerationChunk.text.ilike(f"%{term}%")
+                )
+        else:
+            chunk_query = chunk_query.filter(
+                DocumentGenerationChunk.chunk_index == 0
+            )
+        chunk_rows = chunk_query.order_by(
+            DocumentGenerationChunk.document_id.asc(),
+            DocumentGenerationChunk.chunk_index.asc(),
+        ).all()
+    chunk_by_document = {}
+    for row in chunk_rows:
+        if topic_query:
+            tokens = set(re.findall(r"[a-z][a-z0-9-]{1,}", row.text.lower()))
+            if not all(term in tokens for term in terms):
+                continue
+        chunk_by_document.setdefault(row.document_id, row)
     missing_chunk_ids = [
         document_id for document_id in selected_ids
         if document_id not in chunk_by_document
     ]
     if missing_chunk_ids:
-        legacy_rows = (
+        legacy_query = (
             db.query(
                 DocumentChunk.id,
                 DocumentChunk.document_id,
@@ -294,13 +311,25 @@ def get_knowledge_base_overview_evidence(
             .filter(
                 Document.organization_id == organization_id,
                 Document.id.in_(missing_chunk_ids),
-                DocumentChunk.chunk_index == 0,
             )
-            .all()
         )
-        chunk_by_document.update(
-            {row.document_id: row for row in legacy_rows}
-        )
+        if topic_query:
+            for term in terms:
+                legacy_query = legacy_query.filter(
+                    DocumentChunk.text.ilike(f"%{term}%")
+                )
+        else:
+            legacy_query = legacy_query.filter(DocumentChunk.chunk_index == 0)
+        legacy_rows = legacy_query.order_by(
+            DocumentChunk.document_id.asc(),
+            DocumentChunk.chunk_index.asc(),
+        ).all()
+        for row in legacy_rows:
+            if topic_query:
+                tokens = set(re.findall(r"[a-z][a-z0-9-]{1,}", row.text.lower()))
+                if not all(term in tokens for term in terms):
+                    continue
+            chunk_by_document.setdefault(row.document_id, row)
 
     evidence = []
     for item in selected:
@@ -318,7 +347,7 @@ def get_knowledge_base_overview_evidence(
                 document_id=row.document_id,
                 organization_id=row.organization_id,
                 chunk_index=row.chunk_index,
-                text=summary,
+                text=row.text if topic_query else summary,
                 score=1.0,
                 page_start=row.page_start,
                 page_end=row.page_end,
@@ -333,7 +362,7 @@ def get_knowledge_base_overview_evidence(
         "top_topics": [
             topic for topic, _count in topic_counts.most_common(20)
         ],
-        "matched_documents": matching_documents,
+        "matched_documents": len(evidence) if topic_query else matching_documents,
         "included_documents": len(evidence),
         "topic_query": topic_query,
     }

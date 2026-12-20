@@ -91,7 +91,11 @@ class EmptyDB:
                 SimpleNamespace(
                     document_id=17,
                     generation_id="generation-17",
-                )
+                ),
+                SimpleNamespace(
+                    document_id=18,
+                    generation_id="orphan-generation",
+                ),
             ]
         else:
             rows = []
@@ -173,7 +177,8 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
             17,
             ["generation-17"],
             "organizations/17/17/sample.pdf",
-        )
+        ),
+        (18, 17, ["orphan-generation"], None),
     ]
     assert Document in db.updated_models
     assert DocumentProcessingGeneration in db.updated_models

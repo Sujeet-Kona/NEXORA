@@ -1,4 +1,3 @@
-from pathlib import Path
 from types import SimpleNamespace
 
 from backend.evaluation import benchmark
@@ -29,10 +28,14 @@ def test_live_benchmark_seeds_documents_through_generation_processor(
         def refresh(self, value):
             calls["refreshed"] = value
 
+    def create_pending(**kwargs):
+        calls["created"] = kwargs
+        return document
+
     monkeypatch.setattr(
         benchmark,
         "create_document_pending",
-        lambda **kwargs: document,
+        create_pending,
     )
 
     def finalize_upload(**kwargs):
@@ -60,8 +63,10 @@ def test_live_benchmark_seeds_documents_through_generation_processor(
         user_id=9,
     )
 
+    assert calls["created"]["organization_id"] == 17
+    assert calls["created"]["uploaded_by"] == 9
     assert calls["processed"]["document_id"] == 23
-    assert calls["processed"]["organization_id"] if "organization_id" in calls["processed"] else 17
+    assert calls["finalized"]["storage_key"] == document.storage_key
     assert document.status == "READY"
     assert calls["refreshed"] is document
 
@@ -133,12 +138,14 @@ def test_live_benchmark_uses_normalized_generation_aware_retrieval(monkeypatch):
         "get_active_generation_chunks",
         lambda **kwargs: [active_chunk],
     )
+    def normalize_query(**kwargs):
+        captured["normalized_input"] = kwargs["query"]
+        return "normalized query"
+
     monkeypatch.setattr(
         benchmark,
         "normalize_query_for_tenant",
-        lambda **kwargs: captured.setdefault(
-            "normalized_input", kwargs["query"]
-        ) and "normalized query",
+        normalize_query,
     )
     monkeypatch.setattr(benchmark, "ActiveGenerationDenseRetriever", DenseRetriever)
     monkeypatch.setattr(

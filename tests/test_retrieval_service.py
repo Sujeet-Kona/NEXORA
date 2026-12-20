@@ -756,3 +756,61 @@ def test_active_generation_lexical_retriever_returns_empty_without_chunks(
         query="annual leave",
     )
     assert result == []
+
+
+
+def test_active_generation_dense_retrieval_filters_supplied_chunks_by_tenant():
+    generation_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    valid_chunk = SimpleNamespace(
+        id=91,
+        generation_id=generation_id,
+        document_id=12,
+        organization_id=4,
+        chunk_index=3,
+        text="Active generation content",
+        page_start=2,
+        page_end=3,
+    )
+    foreign_chunk = SimpleNamespace(
+        id=92,
+        generation_id="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        document_id=99,
+        organization_id=99,
+        chunk_index=0,
+        text="Foreign tenant content",
+        page_start=1,
+        page_end=1,
+    )
+    embedding = Mock()
+    embedding.embed_query.return_value = [0.25] * 1024
+    qdrant = Mock()
+    qdrant.search_generation.return_value.points = [
+        SimpleNamespace(
+            id=str(uuid5(UUID(generation_id), "3")),
+            score=0.91,
+            payload={
+                "generation_id": generation_id,
+                "chunk_index": 3,
+                "organization_id": 4,
+                "document_id": 12,
+            },
+        )
+    ]
+
+    results = retrieve_active_generation_chunks(
+        db=object(),
+        organization_id=4,
+        query="active content",
+        embedding_service=embedding,
+        qdrant_repository=qdrant,
+        active_chunks=[valid_chunk, foreign_chunk],
+    )
+
+    assert [result.chunk_id for result in results] == [91]
+    qdrant.search_generation.assert_called_once_with(
+        query_vector=[0.25] * 1024,
+        organization_id=4,
+        generation_ids=[generation_id],
+        limit=5,
+        document_ids=None,
+    )

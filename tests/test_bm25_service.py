@@ -9,12 +9,16 @@ class FakeChunk:
         chunk_index,
         text,
         organization_id=2,
+        page_start=None,
+        page_end=None,
     ):
         self.id = chunk_id
         self.document_id = document_id
         self.chunk_index = chunk_index
         self.text = text
         self.organization_id = organization_id
+        self.page_start = page_start
+        self.page_end = page_end
 
 
 def test_bm25_index_is_cached_and_invalidated(monkeypatch):

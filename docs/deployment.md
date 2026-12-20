@@ -1,23 +1,25 @@
 # Deployment
 
-This document covers how NEXORA is packaged and deployed, and the **verification
-status** of each part as of 2026-12-19.
+This document is a reference for packaging and optional deployment experiments.
+Deployment infrastructure is not a completion criterion for NEXORA's
+portfolio-focused engineering goal. The primary evidence for code quality is
+the repository's architecture, reproducible evaluation, automated tests, and
+exact-head CI checks.
 
+## Current integration verification (2026-12-20)
 
-## Current integration verification (2026-12-19)
+PR #30 head `583c1efed42b582432a1e03b851d28b60326c29e` passed GitHub Actions run
+[#672](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50614465358).
+The PostgreSQL/Qdrant test job completed production Compose configuration and
+stack smoke checks, database migrations, dependency security audit, backend
+byte-compilation, Ruff lint, the deterministic offline retrieval benchmark,
+and the full test suite. The separate native ARM64 production API image build
+also passed.
 
-The latest PR #30 integration head `f771570dd90670064da2e569248d1770cc979190`
-passed GitHub Actions run [#50505361442](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50505361442):
-**737 tests passed** in 140.76 seconds; Ruff lint and `pip-audit` passed; the
-production Compose stack passed API health/readiness and frontend asset smoke
-checks; PostgreSQL migrations completed; and the production API image built
-successfully on a native ARM64 runner. The Playwright journey also covered
-login, workspace creation, upload, completed and interrupted answer streams,
-citation preview, mobile workspace navigation, accessible sign-out, and logout.
-
-This is repository/CI evidence only. It does **not** prove a live OCI
-deployment, target-VM model performance, external-provider quota behavior,
-off-host backup, or a completed isolated restore drill.
+This is repository/CI evidence, not a live deployment claim. It does not
+establish target-host model performance, external-provider availability,
+off-host backup, or a completed isolated restore drill. The successful Compose
+smoke test validates the CI environment only.
 
 ## OCI Always Free target sizing (checked 2026-12-19)
 

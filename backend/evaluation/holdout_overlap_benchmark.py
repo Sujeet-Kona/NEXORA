@@ -255,7 +255,13 @@ def run() -> None:
 
             index = BM25Index(chunks)
             rankings = [
-                [chunk.id for chunk in index.search(case.question, limit=10)]
+                [
+                    chunk.id
+                    for chunk, _score in index.search(
+                        case.question,
+                        limit=10,
+                    )
+                ]
                 for case in cases
             ]
             metrics = evaluate_config(

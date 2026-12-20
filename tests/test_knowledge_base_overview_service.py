@@ -137,6 +137,9 @@ def test_overview_intent_classifier_avoids_general_definition_questions():
     assert not is_knowledge_base_overview_question(
         "What is a knowledge base?"
     )
+    assert not is_knowledge_base_overview_question(
+        "What documents should I upload for RAG?"
+    )
     assert not is_document_inventory_question(
         "Which documents discuss machine learning?"
     )

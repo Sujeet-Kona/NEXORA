@@ -28,6 +28,7 @@ from backend.repositories.document_repository import (
     update_document_status,
 )
 from backend.services.bm25_service import invalidate_bm25_index
+from backend.services.query_normalization_service import invalidate_query_vocabulary
 from backend.services.document_chunking import split_document
 from backend.services.document_extraction import extract_document
 from backend.services.document_indexing_service import index_document_chunks
@@ -263,6 +264,7 @@ def process_document(
             db.commit()
 
             invalidate_bm25_index(organization_id)
+            invalidate_query_vocabulary(organization_id)
 
             try:
                 qdrant_repository.delete_legacy_document_chunks(

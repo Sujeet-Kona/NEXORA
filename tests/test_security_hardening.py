@@ -304,6 +304,39 @@ def test_throttle_prunes_expired_lockouts_before_tracking_new_email(monkeypatch)
     assert len(throttle._records) == 1
 
 
+def test_throttle_expires_idle_failure_counters_before_capacity(monkeypatch):
+    monkeypatch.setattr(
+        "backend.services.login_throttle._MAX_TRACKED_EMAILS",
+        2,
+    )
+    clock = FakeClock()
+    throttle = LoginThrottle(
+        max_attempts=5,
+        lockout_seconds=60,
+        failure_window_seconds=30,
+        clock=clock,
+    )
+
+    throttle.register_failure("first@example.com")
+    throttle.register_failure("second@example.com")
+    assert len(throttle._records) == 2
+
+    clock.advance(31)
+    throttle.register_failure("third@example.com")
+
+    assert set(throttle._records) == {"third@example.com"}
+
+
+def test_throttle_rejects_invalid_configuration():
+    for kwargs in (
+        {"max_attempts": 0, "lockout_seconds": 60},
+        {"max_attempts": 5, "lockout_seconds": -1},
+        {"max_attempts": 5, "lockout_seconds": 60, "failure_window_seconds": 0},
+    ):
+        with pytest.raises(ValueError):
+            LoginThrottle(**kwargs)
+
+
 def test_throttle_read_methods_acquire_shared_lock():
     throttle, _clock = _throttle()
 

@@ -6,6 +6,65 @@
 
 > **Scope:** NEXORA is a portfolio-focused engineering project that demonstrates backend systems, multi-tenant data isolation, document-processing reliability, and retrieval-augmented generation. It is not presented as a deployed or fully managed SaaS product. The retrieval metrics below apply only to the documented 16-document benchmark corpus; they are not production SLAs or universal answer-accuracy claims.
 
+## Run locally
+
+### Prerequisites
+
+- Python 3.12
+- Docker with the Compose plugin
+- Ollama running locally with enough memory for the configured model, **or** credentials for an OpenAI-compatible inference provider
+
+### Setup
+
+```bash
+git clone https://github.com/Sujeet-Kona/NEXORA.git
+cd NEXORA
+cp .env.example .env
+```
+
+Edit `.env` before starting the API:
+- Replace `JWT_SECRET_KEY` with a fresh random value. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- Keep the default local PostgreSQL and Qdrant URLs when using the bundled development services.
+- The default LLM configuration expects Ollama at `http://localhost:11434` with `qwen3:8b`. Start Ollama and run `ollama pull qwen3:8b` before asking questions. Alternatively, configure `LLM_PROVIDER=openai`, `OPENAI_API_KEY`, and `OPENAI_MODEL`; set `OPENAI_BASE_URL` when using a compatible gateway.
+
+Start the development databases (this Compose file starts PostgreSQL and Qdrant only):
+
+```bash
+docker compose up -d
+```
+
+Create the Python environment, install runtime and test dependencies, apply migrations, and start the API:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements-dev.txt
+alembic upgrade head
+uvicorn backend.main:app --reload
+```
+
+Open **http://127.0.0.1:8000/** for the web workspace. The first document-processing run downloads the configured embedding and reranking models from Hugging Face, so allow time, disk space, and network access for those model files.
+
+### Useful verification commands
+
+```bash
+# Full test suite
+pytest -q
+
+# Static checks
+ruff check backend tests
+
+# Deterministic offline retrieval benchmark (no PostgreSQL/Qdrant/model service)
+python -m backend.evaluation.benchmark
+```
+
+For browser E2E tests, install the Playwright Chromium browser with `python -m playwright install chromium` before running the suite. CI runs the browser setup and full test suite.
+
+Stop the local database services with `docker compose down`. This preserves their named volumes; do not add `-v` unless you intentionally want to delete the local database and vector-store data.
+
+See [Configuration](docs/configuration.md) for the full environment-variable contract and [Evaluation](docs/evaluation.md) for benchmark modes and limitations.
+
 ## Capabilities
 
 - PDF/DOCX ingestion and document versioning.

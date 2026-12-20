@@ -69,14 +69,17 @@ def _retrieve_question_parts(
 ):
     parts = split_multi_question(question)
     merged = {}
+    part_hits = {index: set() for index in range(len(parts))}
     for index, part in enumerate(parts):
         retrieval_question = (
             part if index == 0 else f"{parts[0]} {part}"
         )
         if retrieve_fn is None and db is not None:
             retrieval_question = normalize_query_for_tenant(
-                db=db, organization_id=organization_id,
-                query=part, document_ids=document_ids,
+                db=db,
+                organization_id=organization_id,
+                query=retrieval_question,
+                document_ids=document_ids,
             )
         retrieved = _retrieve_chunks(
             db=db, organization_id=organization_id, query=retrieval_question,
@@ -85,14 +88,59 @@ def _retrieve_question_parts(
             document_ids=document_ids, retrieve_fn=retrieve_fn,
         )
         for chunk in retrieved:
-            identity = (chunk.organization_id, chunk.document_id,
-                        chunk.chunk_id, chunk.generation_id)
+            identity = (
+                chunk.organization_id,
+                chunk.document_id,
+                chunk.chunk_id,
+                chunk.generation_id,
+            )
+            part_hits[index].add(identity)
             current = merged.get(identity)
             if current is None or chunk.score > current.score:
                 merged[identity] = chunk
-    return parts, sorted(
+    chunks = sorted(
         merged.values(), key=lambda chunk: chunk.score, reverse=True
     )[:min(20, retrieval_limit * len(parts))]
+    citation_indexes = {
+        (
+            chunk.organization_id,
+            chunk.document_id,
+            chunk.chunk_id,
+            chunk.generation_id,
+        ): index
+        for index, chunk in enumerate(usable_chunks(chunks), start=1)
+    }
+    evidence_by_part = [
+        [
+            citation_indexes[identity]
+            for identity in part_hits[index]
+            if identity in citation_indexes
+        ]
+        for index in range(len(parts))
+    ]
+    return parts, chunks, evidence_by_part
+
+
+def _multi_question_generation_prompt(
+    question: str,
+    parts: list[str],
+    evidence_by_part: list[list[int]],
+) -> str:
+    if len(parts) <= 1:
+        return question
+    instructions = [
+        "Answer each distinct request separately. Use only its associated "
+        "evidence passage numbers below; cite each factual claim. If a part "
+        "has no supporting passage, identify it as unsupported and do not guess."
+    ]
+    for index, part in enumerate(parts):
+        citations = ", ".join(
+            f"[{number}]" for number in evidence_by_part[index]
+        ) or "none"
+        instructions.append(
+            f"{index + 1}. {part} — retrieved evidence: {citations}"
+        )
+    return question + "\n\n" + "\n".join(instructions)
 
 def _retrieve_chunks(
     *,
@@ -295,7 +343,7 @@ def answer_question(*, db: Session, organization_id: int, question: str, embeddi
         )
 
     retrieval_start = time.perf_counter()
-    parts, chunks = _retrieve_question_parts(
+    parts, chunks, evidence_by_part = _retrieve_question_parts(
         db=db, organization_id=organization_id, question=original_question,
         embedding_service=embedding_service, qdrant_repository=qdrant_repository,
         retrieval_limit=retrieval_limit, document_ids=document_ids,
@@ -307,10 +355,9 @@ def answer_question(*, db: Session, organization_id: int, question: str, embeddi
         before_generation()
 
     generation_start = time.perf_counter()
-    generation_question = original_question
-    if len(parts) > 1:
-        generation_question += "\n\nAnswer each distinct request separately and identify unsupported parts:\n"
-        generation_question += "\n".join(f"- {part}" for part in parts)
+    generation_question = _multi_question_generation_prompt(
+        original_question, parts, evidence_by_part
+    )
     generated = generate_answer(question=generation_question, chunks=chunks, llm_client=llm_client)
     generation_ms = (time.perf_counter() - generation_start) * 1000
     total_ms = (time.perf_counter() - start) * 1000
@@ -379,11 +426,8 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
         before_generation()
 
     return _stream_events(
-        question=(
-            original_question if len(parts) == 1 else
-            original_question
-            + "\n\nAnswer each distinct request separately and identify unsupported parts:\n"
-            + "\n".join(f"- {part}" for part in parts)
+        question=_multi_question_generation_prompt(
+            original_question, parts, evidence_by_part
         ),
         chunks=chunks,
         llm_client=llm_client,

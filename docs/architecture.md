@@ -82,8 +82,10 @@ NEXORA uses three external systems, each for what it is best at:
    (see [multi-tenancy.md](multi-tenancy.md) and the schema notes below).
 2. **Qdrant** — the vector database. Holds one 1024-dimensional embedding per
    document chunk for fast similarity search. Each point carries
-   `organization_id`, `document_id`, `chunk_id`, and `chunk_index` as payload,
-   and its point id equals the Postgres chunk id.
+   `organization_id`, `document_id`, and chunk identity metadata as payload.
+   Legacy points use the Postgres chunk id; generation-scoped points use a
+   deterministic UUID derived from the generation UUID and chunk index, with
+   `generation_id` carried in the payload.
 3. **LLM provider** — selected by `LLM_PROVIDER`. Ollama supports local inference; the OpenAI-compatible client can target services such as OpenRouter. When an external provider is active, retrieved document context is sent to that provider. Generates the final
    answer text from the retrieved chunks. An OpenAI-compatible provider is also
    supported but is optional.
@@ -152,8 +154,10 @@ strings.
 
 - No LangChain core / LangGraph (only `langchain-text-splitters` for chunking
   and `langchain-huggingface` for embeddings).
-- No Redis, Celery, or external task queue (background work uses FastAPI's
-  built-in `BackgroundTasks`; the login throttle is in-process).
+- No Redis, Celery, or external broker. Document indexing is dispatched with
+  FastAPI `BackgroundTasks` and a bounded database-backed polling dispatcher;
+  generation cleanup uses durable SQL jobs plus a startup/periodic reconciler.
+  Login and request throttles remain process-local.
 - No Kubernetes or microservice split.
 - No OCR, scanned-image, or PDF-table extraction (see
   [document-ingestion.md](document-ingestion.md)).

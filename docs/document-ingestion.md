@@ -79,17 +79,20 @@ The generation processor:
    generation's Qdrant chunk indexes. Vector-store errors fail readiness closed.
 6. **Promotes conditionally** while the processing attempt still owns the lease.
    The active-generation pointer, document READY status, and extraction stats
-   are updated in SQL. The previous active generation is retired in SQL, but
-   its artifacts are not automatically purged.
+   are updated in SQL. The previous active generation is retired in SQL and
+   becomes eligible for durable cleanup reconciliation; its vectors are not
+   deleted as part of the promotion transaction.
 
 The SQL active-generation pointer is what retrieval uses to select content.
 During replacement processing or after a failed replacement, the previous active
 generation may remain searchable. This is an intentional availability behavior.
 
-The PostgreSQL and Qdrant operations are not one distributed transaction.
-Delayed writes can race later cleanup, and abandoned generation artifacts can
-remain. There is no durable cleanup reconciler or deletion-intent retry
-workflow yet; these are documented lifecycle limitations, not guarantees.
+PostgreSQL, Qdrant, and local storage do not share a distributed transaction.
+NEXORA records Qdrant write intents before generation upserts, persists deletion
+tombstones and cleanup jobs in SQL, and retries scoped cleanup through a
+startup/periodic reconciler. This is a bounded protocol tied to the configured
+Qdrant request timeout plus grace period, not an absolute fence against
+arbitrarily delayed server-side writes. Cleanup is eventually consistent.
 
 ### Failure handling
 
@@ -158,13 +161,13 @@ to its external Qdrant writes.
 ## Versioning and re-indexing
 
 Replacing document content (`/versions`, admin/owner) saves the new file,
-purges legacy Qdrant vectors and legacy SQL chunks, and updates the document's
-file metadata/version and status to `pending`. Active-generation artifacts and
-the active pointer are preserved, so retrieval may continue serving the previous
-generation while the replacement is processing or has failed. The old local file
-is removed best-effort after the SQL update; a failed file cleanup can leave an
-orphan file. Version replacement does not have a durable deletion/retry intent
-workflow yet.
+commits the new file metadata/version together with durable cleanup jobs for
+legacy vectors and the superseded file, and sets the document status to `pending`.
+Active-generation artifacts and the active pointer are preserved, so retrieval
+may continue serving the previous generation while the replacement is processing
+or has failed. Legacy-vector cleanup is count-verified and superseded-file cleanup
+is retryable; failures do not roll back the committed replacement or discard its
+cleanup scope.
 
 ## BM25 index
 

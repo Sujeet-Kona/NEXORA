@@ -180,6 +180,7 @@ def test_overview_supports_legacy_documents_without_generation_metadata(db):
     assert metadata["matched_documents"] == 1
     assert evidence[0].document_id == document.id
     assert evidence[0].document_name == "legacy-ml.pdf"
+    assert "Machine learning" in evidence[0].text
 
 
 def test_overview_scans_multiple_pages_with_bounded_generation_context(db):

@@ -227,6 +227,8 @@ def get_knowledge_base_overview_evidence(
             ):
                 continue
             topic_counts.update(topics)
+            if len(topic_counts) > 10000:
+                topic_counts = Counter(dict(topic_counts.most_common(5000)))
             searchable = " ".join([summary or "", *topics]).lower()
             if topic_query and (
                 not searchable or not all(term in searchable for term in terms)

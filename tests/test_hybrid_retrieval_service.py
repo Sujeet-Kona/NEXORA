@@ -368,6 +368,7 @@ class FakeCrossEncoder:
 def make_reranker(logits):
     reranker = Reranker.__new__(Reranker)
     reranker.model = FakeCrossEncoder(logits)
+    reranker._predict_lock = Lock()
     return reranker
 
 
@@ -812,3 +813,22 @@ def test_hybrid_retrieval_surfaces_safe_error_when_reranker_fails(monkeypatch):
 
     assert str(exc_info.value) == "Retrieval reranking temporarily unavailable"
     assert "private model path" not in str(exc_info.value)
+
+
+
+@pytest.mark.parametrize(
+    "scores",
+    [
+        [float("nan")],
+        [float("inf")],
+        [],
+    ],
+)
+def test_reranker_rejects_invalid_score_outputs(scores):
+    reranker = make_reranker(scores)
+
+    with pytest.raises(RuntimeError):
+        reranker.rerank(
+            query="annual leave",
+            chunks=[make_chunk(1, "annual leave policy")],
+        )

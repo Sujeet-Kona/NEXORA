@@ -652,3 +652,28 @@ def test_multi_question_marks_unretrieved_part_as_unsupported():
     assert len(result.sources) == 1
     assert "What is RAG — retrieved evidence: [1]" in prompts[0]
     assert "What is fine-tuning? — retrieved evidence: none" in prompts[0]
+
+
+def test_streamed_knowledge_base_summary_preserves_document_citations(db):
+    organization, document = _seed_active_overview_document(
+        db,
+        "rag-stream-summary@example.com",
+        "transformer-guide.pdf",
+        "Transformers use self-attention and positional encodings.",
+        ["transformers", "self-attention", "positional"],
+    )
+    llm = FakeStreamLLM(
+        deltas=["Transformers use self-attention [1]."]
+    )
+    events = list(stream_answer_question(
+        db=db,
+        organization_id=organization.id,
+        question="Summarise my knowledge base.",
+        embedding_service=None,
+        qdrant_repository=None,
+        llm_client=llm,
+    ))
+
+    assert events[-1]["type"] == "done"
+    assert events[-1]["answer"] == "Transformers use self-attention [1]."
+    assert events[-1]["sources"][0].document_id == document.id

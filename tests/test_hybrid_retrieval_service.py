@@ -745,7 +745,17 @@ def test_active_generation_lexical_retriever_uses_detached_cached_chunks(
             page_start=1,
             page_end=2,
             generation_id="generation-30",
-        )
+        ),
+        SimpleNamespace(
+            id=302,
+            document_id=31,
+            organization_id=3,
+            chunk_index=0,
+            text="annual leave salary policy",
+            page_start=1,
+            page_end=1,
+            generation_id="foreign-generation",
+        ),
     ]
     monkeypatch.setattr(
         retrievers,

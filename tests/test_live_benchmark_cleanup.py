@@ -97,6 +97,11 @@ class EmptyDB:
                     generation_id="orphan-generation",
                 ),
             ]
+        elif model is DocumentCleanupJob.id:
+            rows = [
+                SimpleNamespace(id="cleanup-17"),
+                SimpleNamespace(id="cleanup-18"),
+            ]
         else:
             rows = []
         return EmptyQuery(
@@ -122,6 +127,7 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
     deleted_points = []
     invalidated = []
     cleanup_jobs = []
+    processed_jobs = []
 
     class FakeQdrant:
         def __init__(self):
@@ -142,6 +148,13 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
         def delete(self, storage_key):
             return None
 
+    monkeypatch.setattr(
+        benchmark,
+        "process_document_cleanup_job",
+        lambda db, job_id, qdrant_repository, storage: processed_jobs.append(
+            job_id
+        ),
+    )
     monkeypatch.setattr(
         benchmark,
         "enqueue_document_cleanup_job",
@@ -180,6 +193,7 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
         ),
         (18, 17, ["orphan-generation"], None),
     ]
+    assert processed_jobs == ["cleanup-17", "cleanup-18"]
     assert Document in db.updated_models
     assert DocumentProcessingGeneration in db.updated_models
     assert db.update_values[0][Document.status] == "failed"

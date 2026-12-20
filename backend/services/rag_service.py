@@ -51,7 +51,7 @@ def split_multi_question(question: str, *, max_parts: int = 4) -> list[str]:
     if len(parts) == 1:
         parts = _MULTI_PART_CLAUSE.split(normalized)
     parts = [
-        re.sub(r"^and\\s+", "", part.strip(" ,;"), flags=re.IGNORECASE)
+        re.sub(r"^and\s+", "", part.strip(" ,;"), flags=re.IGNORECASE)
         for part in parts if part.strip(" ,;")
     ]
     if len(parts) <= 1:

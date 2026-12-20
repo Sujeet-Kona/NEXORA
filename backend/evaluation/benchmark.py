@@ -747,6 +747,9 @@ def run_live() -> None:
                     user_id=user_id,
                 )
             elif user_id is not None:
+                db.query(AuditLog).filter(
+                    AuditLog.actor_user_id == user_id,
+                ).delete(synchronize_session=False)
                 db.query(User).filter(User.id == user_id).delete(
                     synchronize_session=False,
                 )

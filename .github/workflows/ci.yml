@@ -42,10 +42,10 @@ jobs:
       STORAGE_PATH: storage
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -162,11 +162,12 @@ jobs:
         run: python -m backend.evaluation.benchmark
 
       - name: Run tests
+        id: pytest
         run: pytest -q --junitxml=test-results.xml
 
       - name: Upload pytest report
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && steps.pytest.outcome != 'skipped'
+        uses: actions/upload-artifact@v6
         with:
           name: pytest-results
           path: test-results.xml

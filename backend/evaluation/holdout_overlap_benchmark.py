@@ -20,12 +20,6 @@ from backend.evaluation.dataset import (
 from backend.services.bm25_service import BM25Index
 from backend.services.document_chunking import DEFAULT_CHUNK_SIZE, split_document
 from backend.services.document_extraction import extract_document
-from backend.evaluation.metrics import (
-    ndcg_at_k,
-    precision_at_k,
-    recall_at_k,
-    reciprocal_rank,
-)
 
 
 # Each question is independently worded from its evidence sentence. These

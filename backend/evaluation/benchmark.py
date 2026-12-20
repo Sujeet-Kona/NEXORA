@@ -23,6 +23,7 @@ from uuid import uuid4
 
 from qdrant_client import models
 from rank_bm25 import BM25Okapi
+from sqlalchemy import or_
 
 from backend.core.config import settings
 from backend.db.database import SessionLocal
@@ -435,7 +436,10 @@ def cleanup_live_corpus(
         DocumentCleanupJob.organization_id == organization_id,
     ).delete(synchronize_session=False)
     db.query(AuditLog).filter(
-        AuditLog.organization_id == organization_id,
+        or_(
+            AuditLog.organization_id == organization_id,
+            AuditLog.actor_user_id == user_id,
+        ),
     ).delete(synchronize_session=False)
     db.query(DocumentChunk).filter(
         DocumentChunk.organization_id == organization_id,
@@ -494,7 +498,12 @@ def cleanup_live_corpus(
     )
     leftover_audit_logs = (
         db.query(AuditLog)
-        .filter(AuditLog.organization_id == organization_id)
+        .filter(
+            or_(
+                AuditLog.organization_id == organization_id,
+                AuditLog.actor_user_id == user_id,
+            ),
+        )
         .count()
     )
     leftover_organizations = (

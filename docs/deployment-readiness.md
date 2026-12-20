@@ -1,9 +1,9 @@
 # Deployment Readiness
 
-**Assessment date:** 2026-12-20
+**Assessment date:** 2026-12-21
 **Branch under review:** `feat/query-normalization` (draft PR #31)  
 **PR base:** `feat/frontend-production-integration` at `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`  
-**Reviewed code head:** `923579aa5ef7b2953be5e3423cdbd153d04c3baa`  
+**Reviewed code head:** `4a2d7d112bfbc742576eb0413dc0adec789f6239`  
 **Scope:** integration base plus retrieval, security, UI, evaluation-harness, and reliability changes on the unmerged feature branch.
 
 ## 1. Executive status
@@ -11,7 +11,7 @@
 ### Repository integration CI: PASS
 
 PR #30 integration head `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`
-passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678). Draft PR #31 is stacked on that branch and remains unmerged. Its earlier CI run #713 passed 791 tests and the Compose, migration, Ruff, `pip-audit`, offline benchmark, and ARM64 steps on an earlier PR #31 commit. The current reviewed head's exact CI run #773 is queued; the earlier green run is not evidence for the current head.
+passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678). Draft PR #31 is stacked on that branch and remains unmerged. Its latest exact-head CI run [#50664068672](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50664068672) (#783) passed on `4a2d7d112bfbc742576eb0413dc0adec789f6239`: 804 tests, Ruff, `pip-audit`, production Compose API/frontend smoke checks, migrations, offline retrieval benchmark, and ARM64 image build.
 
 ### Public production deployment: NOT CLAIMED
 
@@ -219,7 +219,7 @@ to the student project itself.
 
 ## 7. Final assessment
 
-**Current verdict: NOT READY.** The current feature-branch head has not yet completed exact-head CI, and the generation-aware live RAG benchmark and live deployment workflows remain unverified.
+**Current verdict: NOT READY.** The current feature-branch head passed exact-head CI, but the generation-aware live RAG benchmark and full live-stack/deployment workflows remain unverified.
 
 NEXORA should be presented as:
 

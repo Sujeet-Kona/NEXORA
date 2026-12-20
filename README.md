@@ -4,7 +4,7 @@
 
 **A multi-tenant retrieval-augmented generation platform** built as a FastAPI modular monolith. NEXORA ingests PDF and DOCX documents, retrieves evidence through lexical and dense search, and produces cited answers through a configurable LLM provider (local Ollama or an OpenAI-compatible external provider). If retrieval does not return sufficient evidence, the system refuses before generation.
 
-> **Scope:** NEXORA is a production-oriented engineering project, not a claim of a deployed or fully managed SaaS product. The retrieval metrics below apply only to the documented 16-document benchmark corpus; they are not production SLAs or universal answer-accuracy claims.
+> **Scope:** NEXORA is a portfolio-focused engineering project that demonstrates backend systems, multi-tenant data isolation, document-processing reliability, and retrieval-augmented generation. It is not presented as a deployed or fully managed SaaS product. The retrieval metrics below apply only to the documented 16-document benchmark corpus; they are not production SLAs or universal answer-accuracy claims.
 
 ## Capabilities
 
@@ -71,7 +71,7 @@ The core retrieval orchestration, rank fusion, authorization, lifecycle handling
 
 Documents move through PENDING, PROCESSING, READY, and FAILED states. The API background worker uses attempt tokens and leases, generation-scoped SQL chunks/Qdrant vectors, readiness-gated promotion, and SQL active-generation retrieval. Only attempts with an explicitly expired lease are automatically recovered; lease-less legacy PROCESSING rows are not reclaimed from timestamps and require explicit administrative recovery. Durable Qdrant write intents and cleanup jobs track abandoned or retired generations, and a startup plus periodic reconciler retries scoped, idempotent cleanup. PostgreSQL row locking protects processing claims and conflicting replacement/deletion operations. Tenant scope is enforced in PostgreSQL and Qdrant, and retrieved hits are hydrated from authoritative SQL state before text is exposed. The external index and SQL are not a distributed transaction; the write-intent expiry is bounded by the configured Qdrant request timeout plus a grace period, not by a guarantee against arbitrarily delayed server-side writes.
 
-Security controls include JWT access tokens, refresh-token rotation and revocation, JTI denylisting, Argon2 password hashing, login throttling, upload size/type/signature validation, guarded local file storage, static error responses, request IDs, and allowlisted audit details.
+Security controls include short-lived JWT access tokens, refresh-token rotation and revocation, Argon2 password hashing, login throttling, upload size/type/signature validation, guarded local file storage, static error responses, request IDs, and allowlisted audit details. Access JWTs do not currently carry a `jti` and are not denylisted: after logout, an already-issued access token remains valid until its expiry (30 minutes by default).
 
 **Consistency boundary:** PostgreSQL and Qdrant do not participate in a single distributed transaction. Legacy retrieval excludes chunks from documents that are not READY; generation retrieval intentionally may keep serving the previous active generation while a replacement is PROCESSING or FAILED. A process failure or delayed external write can still leave stale/orphan Qdrant state until reconciliation completes. Cleanup intents are durable and retryable, but cross-store consistency is eventual rather than a distributed atomic transaction.
 
@@ -147,4 +147,4 @@ The inference provider is deployment-configured. When OpenRouter or another exte
 - Retrieval benchmark results do not establish answer correctness or production performance.
 - The reranker has not shown an aggregate improvement in the reported benchmark.
 - The application is not represented as a deployed, managed production SaaS service.
-- Generation-scoped abandoned-artifact reconciliation and durable document-deletion intent/retry are not implemented.
+- Generation-scoped abandoned-artifact reconciliation and document-deletion cleanup are implemented with durable SQL cleanup jobs, tombstones, and a retrying reconciler. This is bounded eventual consistency across PostgreSQL, Qdrant, and local storage—not a distributed transaction. Document indexing itself still uses in-process FastAPI background tasks, and the legacy benchmark processor retains weaker lease/write-fencing guarantees.

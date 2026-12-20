@@ -171,3 +171,50 @@ strings.
 These are conscious scope decisions, not gaps: the brief for this project is to
 keep NEXORA a modular monolith unless a real technical requirement says
 otherwise.
+
+
+## Knowledge-base overview and multi-question requests
+
+Successful generation-managed document processing stores a bounded extractive
+summary and a list of frequent topic terms on the staging generation. These
+fields are committed with the generation's promotion transaction and are read
+only through the document's active-generation pointer. Failed, staging,
+abandoned, and retired generation metadata is not exposed as active overview
+evidence. Legacy documents without stored metadata can use their first stored
+chunk as a bounded fallback.
+
+The paginated metadata endpoint is:
+
+`GET /organizations/{organization_id}/knowledge-base/overview?offset=0&limit=50`
+
+The endpoint is protected by the same organization-membership dependency as
+the RAG routes. It returns document names, status, extraction statistics,
+active-generation summary/topic metadata, and corpus status counts. The page
+size is capped at 100. Document inventory questions use SQL metadata directly
+and do not invoke the LLM.
+
+Corpus overview questions use SQL keyset-style page traversal (bounded pages)
+to aggregate topic terms and retain at most 12 document summaries for the
+generation context. Topic-to-document discovery checks active summary/topic
+metadata across the tenant's documents. The source list maps each selected
+summary to its first stored source chunk for document-level citation. This is
+bounded-memory processing, but overview scans are still O(number of documents)
+and the generation context is deliberately capped; large-corpus semantic
+hierarchical summarization and representative-document ranking remain future
+work.
+
+Multi-question handling conservatively splits explicit question-mark,
+semicolon, and recognized conjunction clauses, with a maximum of four parts.
+Each part is retrieved separately through the existing hybrid retrieval path,
+including tenant-scoped normalization, dense and BM25 retrieval, RRF, and
+reranking. Results are deduplicated before one grounded generation call. The
+original request and decomposed parts are both preserved in the generation
+prompt. Streaming and non-streaming paths use the same decomposition/retrieval
+logic and existing citation filtering.
+
+The decomposition is heuristic, not a semantic planner. It does not yet
+provide a formal per-subquestion evidence map or independently score answer
+completeness. If a request is ambiguous or a clause is not recognized, it
+remains a single normal retrieval query. Provider-backed integrated quality
+and large-corpus performance must be measured separately from deterministic
+unit tests.

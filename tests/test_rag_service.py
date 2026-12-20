@@ -599,15 +599,26 @@ def test_multi_question_keeps_evidence_from_different_documents():
             )
         ]
 
+    prompts = []
+
+    class CaptureLLM:
+        last_usage = None
+
+        def generate(self, *, system_prompt, user_prompt):
+            prompts.append(user_prompt)
+            return "RAG is retrieval-augmented generation [1]. Fine-tuning updates parameters [2]."
+
     result = answer_question(
         db=None,
         organization_id=2,
         question="What is RAG? What is fine-tuning?",
         embedding_service=None,
         qdrant_repository=None,
-        llm_client=FakeLLM(),
+        llm_client=CaptureLLM(),
         retrieve_fn=retrieve,
     )
 
     assert len(retrieved_queries) == 2
     assert {source.document_id for source in result.sources} == {7, 8}
+    assert "What is RAG — retrieved evidence: [1]" in prompts[0]
+    assert "What is fine-tuning? — retrieved evidence: [2]" in prompts[0]

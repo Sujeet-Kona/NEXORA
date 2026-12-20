@@ -5,6 +5,7 @@ from backend.evaluation.metrics import (
     fact_matches,
     indicates_refusal,
     latency_summary,
+    ndcg_at_k,
     normalize_answer_text,
     precision_at_k,
     recall_at_k,
@@ -193,3 +194,22 @@ def test_indicates_refusal_requires_whole_token_sequences():
 
 def test_fact_matches_ignores_empty_expected_phrase():
     assert not fact_matches("A normal answer.", ("   ", "20 days"))
+
+
+
+def test_ndcg_at_k_rewards_relevant_results_at_higher_ranks():
+    relevant = {1, 2}
+    assert ndcg_at_k(relevant, [1, 2, 3], 3) == 1.0
+    assert ndcg_at_k(relevant, [3, 1, 2], 3) < 1.0
+    assert ndcg_at_k(relevant, [3, 4, 5], 3) == 0.0
+
+
+def test_ndcg_at_k_does_not_double_count_duplicate_retrievals():
+    assert ndcg_at_k({1, 2}, [1, 1, 2], 3) < 1.0
+
+
+def test_ndcg_at_k_rejects_invalid_arguments():
+    with pytest.raises(ValueError):
+        ndcg_at_k(set(), [1], 5)
+    with pytest.raises(ValueError):
+        ndcg_at_k({1}, [1], 0)

@@ -1,15 +1,4 @@
-﻿from backend.services import bm25_service
-
-
-class FakeField:
-    def __eq__(self, other):
-        return True
-
-
-class FakeDocumentChunkModel:
-    organization_id = FakeField()
-    document_id = FakeField()
-    chunk_index = FakeField()
+from backend.services import bm25_service
 
 
 class FakeChunk:
@@ -20,37 +9,16 @@ class FakeChunk:
         chunk_index,
         text,
         organization_id=2,
+        page_start=None,
+        page_end=None,
     ):
         self.id = chunk_id
         self.document_id = document_id
         self.chunk_index = chunk_index
         self.text = text
         self.organization_id = organization_id
-
-
-class FakeQuery:
-    def __init__(self, rows):
-        self.rows = rows
-
-    def join(self, *args):
-        return self
-
-    def filter(self, *args):
-        return self
-
-    def order_by(self, *args):
-        return self
-
-    def all(self):
-        return self.rows
-
-
-class FakeDB:
-    def __init__(self, rows):
-        self.rows = rows
-
-    def query(self, model):
-        return FakeQuery(self.rows)
+        self.page_start = page_start
+        self.page_end = page_end
 
 
 def test_bm25_index_is_cached_and_invalidated(monkeypatch):
@@ -69,12 +37,11 @@ def test_bm25_index_is_cached_and_invalidated(monkeypatch):
         ),
     ]
 
-    db = FakeDB(chunks)
-
+    db = object()
     monkeypatch.setattr(
         bm25_service,
-        "DocumentChunk",
-        FakeDocumentChunkModel,
+        "get_chunks_for_organization",
+        lambda db, organization_id: chunks,
     )
 
     bm25_service._cache.clear()
@@ -113,15 +80,15 @@ def test_bm25_empty_corpus_returns_no_results(
 
     monkeypatch.setattr(
         bm25_service,
-        "DocumentChunk",
-        FakeDocumentChunkModel,
+        "get_chunks_for_organization",
+        lambda db, organization_id: [],
     )
 
     bm25_service._cache.clear()
 
     try:
         index = bm25_service.get_bm25_index(
-            db=FakeDB([]),
+            db=object(),
             organization_id=2,
         )
 
@@ -134,7 +101,7 @@ def test_bm25_empty_corpus_returns_no_results(
         bm25_service._cache.clear()
 
 
-def test_bm25_search_prefers_matching_chunk():
+def test_bm25_search_prefers_matching_chunk(monkeypatch):
     chunks = [
         FakeChunk(
             1,
@@ -150,32 +117,21 @@ def test_bm25_search_prefers_matching_chunk():
         ),
     ]
 
-    db = FakeDB(chunks)
-
-    monkeypatch = None
+    monkeypatch.setattr(
+        bm25_service,
+        "get_chunks_for_organization",
+        lambda db, organization_id: chunks,
+    )
     bm25_service._cache.clear()
-
-    fake_model = FakeDocumentChunkModel
-
-    original_model = bm25_service.DocumentChunk
-    bm25_service.DocumentChunk = fake_model
-
     try:
         index = bm25_service.get_bm25_index(
-            db=db,
+            db=object(),
             organization_id=2,
         )
-
-        results = index.search(
-            query="annual leave",
-            limit=1,
-        )
-
+        results = index.search(query="annual leave", limit=1)
         assert len(results) == 1
         assert results[0][0].id == 1
-
     finally:
-        bm25_service.DocumentChunk = original_model
         bm25_service._cache.clear()
 
 
@@ -303,3 +259,89 @@ def test_bm25_search_excludes_zero_score_chunks():
     )
 
     assert [chunk.id for chunk, _ in results] == [1]
+
+
+def test_bm25_cached_chunks_survive_the_loading_session_closing(
+    db,
+    session_factory,
+):
+    from dataclasses import FrozenInstanceError
+
+    import pytest
+
+    from backend.db.models import (
+        Document,
+        DocumentChunk,
+        DocumentStatus,
+        Organization,
+        User,
+    )
+    from backend.repositories.document_chunk_repository import (
+        create_document_chunks,
+    )
+
+    user = User(
+        email="bm25-detached-session@example.com",
+        full_name="BM25 Session Test",
+        password_hash="test-hash",
+    )
+    organization = Organization(name="BM25 Session Test")
+    db.add_all([user, organization])
+    db.flush()
+
+    document = Document(
+        organization_id=organization.id,
+        uploaded_by=user.id,
+        name="policy.pdf",
+        status=DocumentStatus.READY,
+    )
+    db.add(document)
+    db.flush()
+
+    stored_chunks = create_document_chunks(
+        db=db,
+        document_id=document.id,
+        organization_id=organization.id,
+        chunks=[
+            ("annual leave policy grants vacation days", 1, 2),
+            ("password security requires strong credentials", 3, 3),
+        ],
+    )
+    db.commit()
+
+    organization_id = organization.id
+    expected_chunk_id = stored_chunks[0].id
+    bm25_service.invalidate_bm25_index(organization_id)
+
+    first_session = session_factory()
+    try:
+        index = bm25_service.get_bm25_index(
+            db=first_session,
+            organization_id=organization_id,
+        )
+        assert index.chunks
+        assert not isinstance(index.chunks[0], DocumentChunk)
+        first_session.expire_all()
+    finally:
+        first_session.close()
+
+    second_session = session_factory()
+    try:
+        cached_index = bm25_service.get_bm25_index(
+            db=second_session,
+            organization_id=organization_id,
+        )
+        results = cached_index.search(query="annual leave", limit=5)
+    finally:
+        second_session.close()
+        bm25_service.invalidate_bm25_index(organization_id)
+
+    assert cached_index is index
+    assert results
+    assert results[0][0].id == expected_chunk_id
+    assert results[0][0].organization_id == organization_id
+    assert results[0][0].page_start == 1
+    assert results[0][0].page_end == 2
+
+    with pytest.raises(FrozenInstanceError):
+        results[0][0].text = "mutated cached content"

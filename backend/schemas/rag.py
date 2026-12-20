@@ -1,9 +1,17 @@
-﻿from pydantic import BaseModel, Field
+﻿from pydantic import BaseModel, Field, field_validator
 
 
 class RAGQueryRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     document_ids: list[int] | None = Field(default=None, min_length=1, max_length=100)
+
+    @field_validator("question")
+    @classmethod
+    def normalize_question(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("Question cannot be empty")
+        return normalized
 
 
 class RAGSourceResponse(BaseModel):

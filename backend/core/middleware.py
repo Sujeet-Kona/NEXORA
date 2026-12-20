@@ -13,6 +13,20 @@ from backend.core.request_context import set_request_id
 logger = logging.getLogger(LOGGER_NAME)
 
 REQUEST_ID_HEADER = "X-Request-ID"
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; base-uri 'self'; object-src 'none'; "
+    "frame-ancestors 'none'; form-action 'self'; script-src 'self'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "connect-src 'self'; img-src 'self' data:"
+)
+SECURITY_RESPONSE_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
 
 # A client-supplied request ID is only trusted when it is short and made of
 # characters that cannot smuggle newlines, quotes or other values into logs or
@@ -67,6 +81,14 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
             status_code = response.status_code
             response.headers[REQUEST_ID_HEADER] = request_id
+            is_frontend_document = (
+                request.url.path == "/"
+                and response.headers.get("content-type", "").startswith("text/html")
+            )
+            for header, value in SECURITY_RESPONSE_HEADERS.items():
+                if header == "Content-Security-Policy" and not is_frontend_document:
+                    continue
+                response.headers[header] = value
             return response
         finally:
             duration_ms = (time.monotonic() - start) * 1000.0

@@ -1,81 +1,98 @@
 # Deployment Readiness
 
-**Assessment date:** 2026-12-18  
-**Scope:** current NEXORA codebase after final hardening, gap closure, evaluation
-updates, and documentation cleanup.
+**Assessment date:** 2026-12-20
+**Branch under review:** `feat/frontend-production-integration`  
+**Verified head:** `54d3c3212d79e12f6e559d1786e6e76c828b2bc5`
+**Scope:** repository integration, automated verification, and remaining live
+deployment/operations work.
 
 ## 1. Executive status
 
-### Repository engineering baseline: VERIFIED
+### Repository integration CI: PASS
 
-The application has a verified engineering baseline with automated tests,
-PostgreSQL migrations, tenant-scoped authorization, retrieval evaluation,
-security controls, document lifecycle recovery, and CI checks. The deployment
-repository now includes a production Compose stack with Qdrant readiness gating,
-loopback-only API publishing by default, and CI validation of Compose syntax.
+PR #30 integration head `54d3c3212d79e12f6e559d1786e6e76c828b2bc5`
+passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#677).
 
 ### Public production deployment: NOT CLAIMED
 
-NEXORA is intentionally documented as **production-oriented**, not as a fully
-operational production SaaS. A real deployment would still require operational
-infrastructure such as TLS/secrets management, backups and disaster recovery,
-shared storage for multiple replicas, durable background jobs, centralized
-observability, capacity testing, and production model serving.
+NEXORA is intentionally documented as **production-oriented**, not as a
+deployed or fully managed production SaaS. A real deployment still requires
+cloud infrastructure, DNS/TLS, production secrets, live-provider verification,
+target-VM capacity testing, off-host backups, an isolated restore drill, and
+operational monitoring.
+
+### OCI Always Free target constraints (checked 2026-12-19)
+
+The current Oracle Always Free A1 allowance is equivalent to **2 OCPUs / 12 GB
+RAM** for one continuously running VM, not 4 OCPUs / 24 GB. Always Free also
+includes 200 GB total block volume and 20 GB Object Storage (50,000 requests
+per month). A1 compute and Always Free block volumes are home-region-bound;
+the home region cannot be changed after tenancy creation. A1 capacity can be
+temporarily unavailable.
+
+The deployment target is therefore one A1 VM using the OpenRouter free route
+for LLM generation. Local BGE-M3 and cross-encoder memory/latency must be
+measured on the actual VM before sign-off. The external provider receives
+retrieved passages; only public or synthetic demo documents should be used
+unless its data-handling terms are suitable.
+
+See the official [Always Free limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+and [home-region rules](https://docs.oracle.com/en-us/iaas/Content/Identity/Tasks/managingregions.htm).
+No tenancy or VM has been provisioned for this deployment yet.
 
 That distinction is deliberate. The repository does not claim traffic,
-availability, throughput, or scale that has not been measured.
+availability, throughput, recovery time, or scale that has not been measured.
 
 ## 2. Current verification evidence
 
-### Automated test and CI baseline
+### Automated test and CI verification
 
-The latest PR CI verification for the durable document-lifecycle and
-deployment-readiness changes completed successfully:
+The latest PR #30 integration run completed successfully:
 
-- **706 tests passed**, with no failures, errors, or skips, in 142.99 seconds.
-- GitHub Actions run [50326702331](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50326702331)
-  (run #543) tested PR #28's merge commit
-  `30afdd01da59353f01356384f09dae267595d412`, which includes PR head
-  `2dba7162341b7bef5be23215fe349deedc0bc103`.
-- Run #543 built the production API image and booted the isolated production
-  Compose stack. PostgreSQL and Qdrant became healthy, the API `/health`
-  endpoint passed, and in-container Alembic reported
-  `a4b5c6d7e8f9 (head)`.
-- The run also passed Qdrant service readiness, production Compose
-  configuration validation, PostgreSQL migrations, `pip-audit`
-  (`No known vulnerabilities found`), backend byte-compilation, and the
-  full pytest suite. The `pytest-results` artifact uploaded successfully.
-- The PostgreSQL + real-Qdrant integration tests exercised generation
-  upsert/query/delete/count operations, including the delayed-upsert lifecycle
-  regression coverage.
+- **769 tests passed** in 149.14 seconds, with no reported failures.
+- GitHub Actions run [50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#677)
+  tested exact head `54d3c3212d79e12f6e559d1786e6e76c828b2bc5`.
+- The preceding backup recovery change at `797d40e99a57eecac37b6dcdd8b9e94696d38f43`
+  also passed CI run [50507691264](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50507691264).
+- The production API image built successfully on a native ARM64 runner.
+- The isolated production Compose stack booted successfully. PostgreSQL and
+  Qdrant became ready; API liveness and dependency readiness passed; packaged
+  frontend HTML, CSS, and JavaScript were served; and the Hugging Face model
+  cache volume passed its write-permission check.
+- PostgreSQL migrations, `pip-audit`, backend byte-compilation, Ruff lint,
+  and the full pytest suite passed.
+- The Playwright browser journey passed login, workspace creation, document
+  upload, complete and interrupted answer streams, citation passage preview,
+  mobile workspace navigation, accessible sign-out, and logout. The browser
+  test intercepts API calls with mocked responses; it verifies frontend
+  behavior, not a browser journey against the live FastAPI/PostgreSQL/Qdrant
+  stack.
+- The CI run verifies the repository's Compose stack in a clean GitHub-hosted
+  environment. It does not verify a real OCI VM, DNS/TLS, external LLM quota,
+  ARM64 model inference performance, off-host backups, or a completed restore
+  drill.
 
-Additional local integration verification on **2026-11-07** used PostgreSQL 17
-and Qdrant 1.19.1 with the integration services running:
+### Remaining operational verification
 
-- **590 tests passed**
-- **0 skipped**
-- **0 warnings**
-- Alembic migrations applied successfully to the isolated `nexora_test` database
-- backend byte-compilation passed
-- `pip-audit 2.10.1 -r requirements.txt`: **No known vulnerabilities found**
+The backup/restore scripts have not been executed against a real deployment. The backup script has shell-syntax/static contract checks and mocked success/failure-path tests in `tests/test_backup_prod.py`; these do not replace an actual encrypted backup and isolated restore drill.
+No off-host backup, isolated restore drill, target-VM performance measurement,
+public DNS/TLS check, or live OCI application journey is claimed. The live
+retrieval benchmark must also be rerun after reindexing with the repeated-source
+chunk preservation fix before the published 220-chunk result is treated as current.
 
-The local integration run is separate from the GitHub Actions baseline; the
-two test counts are not being conflated. CI runs the test stack through GitHub
-Actions. The live retrieval benchmark is not part of CI because it requires
-heavyweight embedding/reranker models and Qdrant.
 
-### Live retrieval evaluation
+### Last measured live retrieval evaluation baseline (before chunker correction)
 
-The current live benchmark uses the production document-processing path and
-reports:
+The last measured benchmark used the production document-processing path and
+reported:
 
 - 16 benchmark documents
-- 220 processed chunks
+- 220 processed chunks (pre repeated-passage preservation correction)
 - 60 evaluation questions
 - BM25, dense retrieval, RRF, cross-encoder reranking, and full hybrid variants
 - cleanup verification after the run
 
-Current headline result:
+Last measured headline result (not revalidated after the chunker correction):
 
 | Configuration | Recall@1 | Recall@5 | Recall@10 | Precision@10 | MRR |
 |---|---:|---:|---:|---:|---:|
@@ -90,7 +107,7 @@ aggregate retrieval metrics over RRF.
 
 ### Cleanup verification
 
-The completed live benchmark reported zero leftovers for:
+The last measured live benchmark reported zero leftovers for:
 
 - benchmark documents
 - benchmark chunks
@@ -108,8 +125,9 @@ Implemented controls include:
 - constant-time login verification using a dummy hash
 - JWT expiry enforcement
 - supported HMAC algorithm validation
-- refresh-token hashing, rotation, and revocation
-- JTI denylisting
+- refresh-token hashing, single-use rotation, and revocation
+- concurrent PostgreSQL refresh-rotation regression coverage
+- no access-token JTI denylist: logout revokes the refresh token, while an already-issued access token remains valid until its expiry (30 minutes by default)
 - per-email login throttling
 - upload size/content-type/magic-byte validation
 - guarded local file storage
@@ -125,13 +143,18 @@ Implemented controls include:
 
 These are known architecture boundaries rather than hidden defects:
 
-- Login throttling is per process. A multi-replica deployment needs shared rate
-  limiting if a global login limit is required.
+- Login, upload, and per-user RAG throttling are process-local for the single
+  API worker. The OpenRouter free-account guard is also process-local; OpenRouter
+  enforces its own account quota. Multi-worker or multi-replica deployments need
+  shared rate limiting rather than these in-memory guards.
 - Uploaded files use local filesystem storage. Multi-replica deployments need
   shared persistent storage or object storage.
-- Background ingestion uses FastAPI `BackgroundTasks`, not a durable queue.
-  Stale `PROCESSING` documents are recovered and can be retried, but a durable
-  queue would be preferable for large-scale production workloads.
+- Uploaded jobs are persisted as `PENDING` document rows and a bounded
+  database-polling dispatcher recovers expired leases and redispatches them
+  after process restart. Upload requests still use FastAPI `BackgroundTasks`
+  for immediate execution; the database poller is the recovery path, not an
+  external broker. Processing remains in the API process, so a separate worker
+  service/queue is still a future scaling option.
 - No universal production throughput or availability claim is made.
 
 ## 4. Reliability readiness
@@ -182,9 +205,9 @@ not substituted for the current retrieval benchmark.
 Before using NEXORA for real external traffic, the deployment should provide:
 
 1. `ENVIRONMENT=production` with a fresh strong `JWT_SECRET_KEY` supplied via an explicit production env file (never reuse the development `.env`).
-2. Secure PostgreSQL credentials and backups with a tested restore procedure.
+2. Secure PostgreSQL credentials, create encrypted backups, copy them to the Always Free Object Storage allowance (within its quota), and complete an isolated restore drill. Repository scripts now exist; the restore procedure remains unverified until executed.
 3. Persistent Qdrant storage and persistent document storage.
-4. TLS termination at a host reverse proxy; production Compose binds the API to `127.0.0.1` by default. Configure explicit CORS origins.
+4. TLS termination at the host Caddy reverse proxy (template: `deploy/Caddyfile`); production Compose binds the API to `127.0.0.1` by default. Configure DNS, firewall and explicit CORS origins.
 5. Shared rate limiting if multiple API replicas are deployed.
 6. Durable background-job infrastructure if ingestion volume requires it.
 7. Centralized logs/metrics/tracing and alerting.

@@ -36,7 +36,7 @@ Services (backend/services/*)       ← all business logic lives here
         ▼
 Repositories (backend/repositories/*) ← data access only
         ▼
-PostgreSQL 17  +  Qdrant (vector DB)  +  Ollama (LLM)
+PostgreSQL 17  +  Qdrant (vector DB)  +  configurable LLM provider
 ```
 
 Each layer has one job:
@@ -82,9 +82,11 @@ NEXORA uses three external systems, each for what it is best at:
    (see [multi-tenancy.md](multi-tenancy.md) and the schema notes below).
 2. **Qdrant** — the vector database. Holds one 1024-dimensional embedding per
    document chunk for fast similarity search. Each point carries
-   `organization_id`, `document_id`, `chunk_id`, and `chunk_index` as payload,
-   and its point id equals the Postgres chunk id.
-3. **Ollama** — the local LLM runtime (model `qwen3:8b`). Generates the final
+   `organization_id`, `document_id`, and chunk identity metadata as payload.
+   Legacy points use the Postgres chunk id; generation-scoped points use a
+   deterministic UUID derived from the generation UUID and chunk index, with
+   `generation_id` carried in the payload.
+3. **LLM provider** — selected by `LLM_PROVIDER`. Ollama supports local inference; the OpenAI-compatible client can target services such as OpenRouter. When an external provider is active, retrieved document context is sent to that provider. Generates the final
    answer text from the retrieved chunks. An OpenAI-compatible provider is also
    supported but is optional.
 
@@ -98,14 +100,20 @@ not own the underlying row.
 ### Ingestion (upload → searchable)
 
 1. Client uploads a file (PDF or DOCX) to an organization.
-2. The file is validated (size, content type, **magic bytes**), stored on disk
-   under a per-organization path, and a `documents` row is created with status
-   `pending`.
-3. A **FastAPI BackgroundTask** picks it up: status → `processing`, text is
-   extracted (page-aware), split into overlapping chunks with page provenance,
-   chunks are saved to Postgres, embedded with BGE-M3, and upserted to Qdrant.
-4. On success status → `ready` (with page/word/character counts). On failure
-   status → `failed` with a short, non-leaky `failure_reason`.
+2. The file is validated (size, content type, **magic bytes**), stored under a
+   per-organization path, and a `documents` row is created with status `pending`.
+3. A FastAPI background task attempts immediate dispatch. A bounded
+   database-backed polling dispatcher also rediscovers persisted pending work
+   after process restart. An atomic attempt claim establishes one worker owner.
+4. The worker extracts page-aware text, chunks it with page provenance, stages
+   generation-scoped SQL rows, embeds with BGE-M3, and upserts generation-scoped
+   points to Qdrant. Readiness is checked before a SQL-guarded active-generation
+   promotion. Retired/abandoned artifacts are cleaned by durable, retryable
+   cleanup jobs and a reconciler.
+5. On success status → `ready` (with page/word/character counts). On failure
+   status → `failed` with a short, non-leaky `failure_reason`. A previous active
+   generation can remain searchable while a replacement is processing or has
+   failed.
 
 The BM25 lexical index is built lazily per organization and invalidated when
 chunks change.
@@ -152,8 +160,10 @@ strings.
 
 - No LangChain core / LangGraph (only `langchain-text-splitters` for chunking
   and `langchain-huggingface` for embeddings).
-- No Redis, Celery, or external task queue (background work uses FastAPI's
-  built-in `BackgroundTasks`; the login throttle is in-process).
+- No Redis, Celery, or external broker. Document indexing is dispatched with
+  FastAPI `BackgroundTasks` and a bounded database-backed polling dispatcher;
+  generation cleanup uses durable SQL jobs plus a startup/periodic reconciler.
+  Login and request throttles remain process-local.
 - No Kubernetes or microservice split.
 - No OCR, scanned-image, or PDF-table extraction (see
   [document-ingestion.md](document-ingestion.md)).

@@ -578,3 +578,67 @@ def test_hybrid_defaults_to_active_generation_retrievers_when_enabled(
         ("dense", None),
         ("lexical", None),
     ]
+
+
+
+def test_reranker_logs_raw_scores_and_all_filtered_warning(
+    monkeypatch,
+    caplog,
+):
+    monkeypatch.setattr(settings, "retrieval_min_relevance", 0.5)
+    reranker = make_reranker([-2.0])
+
+    with caplog.at_level("DEBUG", logger="nexora"):
+        results = reranker.rerank(
+            query="annual leave",
+            chunks=[make_chunk(7, "candidate text")],
+        )
+
+    assert results == []
+    assert "raw_logit=-2.000000" in caplog.text
+    assert "sigmoid_score=" in caplog.text
+    assert "chunk_id=7" in caplog.text
+    assert "filtered all 1 candidates" in caplog.text
+
+
+def test_hybrid_retrieval_logs_stage_counts_without_query_or_passage_text(
+    monkeypatch,
+    caplog,
+):
+    first = StubRetriever([
+        make_chunk(1, "private source passage one"),
+        make_chunk(2, "private source passage two"),
+    ])
+    second = StubRetriever([
+        make_chunk(1, "private source passage one"),
+        make_chunk(2, "private source passage two"),
+    ])
+
+    class CapturingReranker:
+        def rerank(self, query, chunks):
+            return chunks
+
+    monkeypatch.setattr(
+        "backend.services.hybrid_retrieval_service.get_reranker",
+        lambda: CapturingReranker(),
+    )
+
+    with caplog.at_level("DEBUG", logger="nexora"):
+        results = hybrid_retrieve_chunks(
+            db=None,
+            organization_id=9876,
+            query="private query phrase",
+            embedding_service=None,
+            qdrant_repository=None,
+            retrievers=[first, second],
+            rerank_limit=2,
+            final_limit=2,
+        )
+
+    assert len(results) == 2
+    assert "retrievers=" in caplog.text
+    assert "fused=2" in caplog.text
+    assert "final=2" in caplog.text
+    assert "private query phrase" not in caplog.text
+    assert "private source passage" not in caplog.text
+    assert "9876" not in caplog.text

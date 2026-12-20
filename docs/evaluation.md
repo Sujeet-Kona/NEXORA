@@ -1,14 +1,14 @@
 # Evaluation
 
-NEXORA ships two benchmark harnesses under `backend/evaluation/`. Both produce
-real measurements and clean up seeded data afterward, with a printed cleanup
-proof.
+NEXORA ships two benchmark harnesses under `backend/evaluation/`.
 
-- `benchmark.py` — retrieval quality. Offline mode evaluates BM25; `--live`
-  seeds the real production ingestion/indexing path and compares BM25, dense,
-  RRF, and reranked retrieval.
+- `benchmark.py` — retrieval quality. Offline mode evaluates BM25 directly over
+  the checked-in corpus without a database or vector store. `--live` seeds the
+  production ingestion/indexing path and compares BM25, dense, RRF, and reranked
+  retrieval; live mode prints a cleanup proof after removing seeded data.
 - `answer_benchmark.py` — end-to-end answer quality (fact, citation, refusal)
-  and latency through the live RAG pipeline.
+  and latency through the live RAG pipeline. It seeds and removes a temporary
+  organization and prints a cleanup proof.
 
 ## Current evaluation dataset
 
@@ -16,7 +16,7 @@ The current dataset is defined in `backend/evaluation/dataset.py` and combines
 policy cases with research-paper cases:
 
 - **16 benchmark documents**
-- **220 chunks** after production extraction and chunking
+- **220 chunks** in the last measured baseline, before the 2026-12-19 repeated-passage preservation correction
 - **60 positive evaluation questions**
 - **6 negative evaluation questions**
 - Ground truth is based on labeled source documents and anchor text.
@@ -30,11 +30,13 @@ than inventing an answer.
 - **Precision@k** — fraction of the top k results that are relevant.
 - **MRR** — mean reciprocal rank of the first relevant result.
 - **Fact-match rate** — whether the answer contains one of the labeled expected phrases, matched as a whole token sequence (case/whitespace normalized). This avoids substring false positives such as counting `120 days` as `20 days`; it is still a lexical heuristic, not semantic or human evaluation.
-- **Citation accuracy** — whether the answer contains a valid citation mapping
-  to a returned source.
+- **Citation accuracy** — whether an inline citation index maps to a returned
+  source chunk that matches the labeled ground truth.
+- **Ground-truth source hit rate** — whether retrieval returned at least one
+  labeled relevant source, reported separately from citation accuracy.
 - **Refusal-marker rate** — whether the answer contains one of the configured refusal phrases. This is a phrase-based proxy, not a semantic judgment of whether the response truly abstained.
 
-## Current live retrieval benchmark
+## Last measured live retrieval benchmark baseline (before chunker correction)
 
 Measured with:
 
@@ -46,7 +48,7 @@ The live run seeds a temporary organization through the production document
 pipeline, indexes the benchmark corpus in PostgreSQL/Qdrant, evaluates all 60
 questions, and then removes the seeded data.
 
-**Current result: 16 documents / 220 chunks / 60 evaluation questions.**
+**Last measured result: 16 documents / 220 chunks / 60 evaluation questions.**
 
 | configuration | Recall@1 | Recall@5 | Recall@10 | Precision@10 | MRR |
 |---|---:|---:|---:|---:|---:|
@@ -70,6 +72,10 @@ questions, and then removes the seeded data.
 - The results are a baseline for this benchmark, not a universal production
   accuracy claim. The dataset is still small relative to a real enterprise
   corpus.
+- These measurements predate the 2026-12-19 chunker correction that preserves
+  repeated source passages and advances page-offset matching to the next
+  occurrence. Re-run the live benchmark after reindexing and refresh the chunk
+  count and metrics before treating this as the current baseline.
 
 ## Cleanup verification
 

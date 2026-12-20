@@ -11,6 +11,10 @@ Run the offline benchmark with:
 python -m backend.evaluation.benchmark
 ```
 
+This mode uses the checked-in corpus and BM25 only; it does not need PostgreSQL,
+Qdrant, or model downloads. CI runs this command as a deterministic benchmark
+smoke check so dataset/metric regressions are visible in pull requests.
+
 Run the production-path retrieval benchmark with:
 
 ```bash

@@ -261,6 +261,73 @@ def test_throttle_is_per_email():
     assert throttle.is_locked("b@example.com") is False
 
 
+def test_throttle_does_not_grow_past_capacity_when_all_keys_are_active(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "backend.services.login_throttle._MAX_TRACKED_EMAILS",
+        2,
+    )
+    throttle, _clock = _throttle(max_attempts=5)
+
+    throttle.register_failure("first@example.com")
+    throttle.register_failure("second@example.com")
+    throttle.register_failure("third@example.com")
+
+    assert set(throttle._records) == {
+        "first@example.com",
+        "second@example.com",
+    }
+    assert len(throttle._records) == 2
+
+    # Existing keys continue accumulating failures even while the map is full.
+    throttle.register_failure("first@example.com")
+    assert throttle._records["first@example.com"]["failures"] == 2
+    assert len(throttle._records) == 2
+
+
+def test_throttle_prunes_expired_lockouts_before_tracking_new_email(monkeypatch):
+    monkeypatch.setattr(
+        "backend.services.login_throttle._MAX_TRACKED_EMAILS",
+        2,
+    )
+    throttle, clock = _throttle(max_attempts=1, lockout_seconds=10)
+
+    throttle.register_failure("first@example.com")
+    throttle.register_failure("second@example.com")
+    assert len(throttle._records) == 2
+
+    clock.advance(11)
+    throttle.register_failure("third@example.com")
+
+    assert set(throttle._records) == {"third@example.com"}
+    assert len(throttle._records) == 1
+
+
+def test_throttle_read_methods_acquire_shared_lock():
+    throttle, _clock = _throttle()
+
+    class TrackingLock:
+        def __init__(self):
+            self.acquisitions = 0
+
+        def __enter__(self):
+            self.acquisitions += 1
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+    lock = TrackingLock()
+    throttle._lock = lock
+
+    assert throttle.seconds_until_unlock("user@example.com") == 0
+    assert lock.acquisitions == 1
+
+    assert throttle.is_locked("user@example.com") is False
+    assert lock.acquisitions == 2
+
+
 # --- M2b: throttle wired into the login service ---
 
 

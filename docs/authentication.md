@@ -8,16 +8,16 @@ authorization. This document explains both, in plain terms.
 - Passwords are hashed with **Argon2** (`pwdlib`'s recommended settings). The
   plaintext password is never stored.
 - Registration requires a password of 8–128 characters.
-- A **precomputed dummy hash** is used so that login always performs exactly one
-  Argon2 verification, whether or not the submitted email exists. This makes
-  login **constant-time** and prevents an attacker from discovering which
-  accounts are registered by measuring response time.
+- A **precomputed dummy hash** ensures login performs one Argon2
+  verification whether or not the submitted email exists. This reduces the
+  obvious timing difference from skipping password hashing for unknown users,
+  but does not make the entire HTTP request strictly constant-time.
 
 ## Login flow
 
 `POST /api/v1/auth/login` accepts `{ email, password }`:
 
-1. The login **throttle** is checked first, keyed on the normalized email
+1. The login **throttle** is checked first. Its key is the normalized email
    (`email.strip().lower()`). If that email is locked (too many recent
    failures), the request is rejected with **429** and a `Retry-After` header.
    The throttle is in-process and thread-safe, tracks at most 10,000 emails, and
@@ -40,6 +40,9 @@ authorization. This document explains both, in plain terms.
 - `get_current_user` returns a uniform **401** "Invalid authentication
   credentials" for every failure mode (expired, malformed, missing/non-integer
   subject, unknown user) so errors do not leak which part failed.
+- Access JWTs do not currently include a `jti` and are not denylisted. Logout
+  revokes the supplied refresh token only; an already-issued access token
+  remains valid until its expiry (30 minutes by default).
 
 ## Refresh tokens
 
@@ -102,7 +105,7 @@ returns **403**.
 ## Brute-force protection summary
 
 - Per-email failed-login throttle → 429 + `Retry-After`.
-- Constant-time login (always one Argon2 verify).
+- Timing mitigation: one Argon2 verification for known and unknown accounts.
 - Uniform 401 messages (no account enumeration).
 - Refresh-token rotation and revocation.
 

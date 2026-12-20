@@ -23,7 +23,7 @@ if config.config_file_name is not None:
 database_url = config.get_main_option("sqlalchemy.url")
 
 if not database_url or database_url.startswith("driver://"):
-    database_url = settings.database_url
+    database_url = settings.resolved_database_url
 
 
 target_metadata = Base.metadata

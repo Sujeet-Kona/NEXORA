@@ -14,7 +14,8 @@ Pagination: the user, member, and document **list** endpoints accept `limit`
 
 | Method | Path | Auth | Response |
 |--------|------|------|----------|
-| GET | `/health` | none | `200 {"status":"ok"}` (does not touch the DB) |
+| GET | `/health` | none | `200 {"status":"ok"}` (liveness only; does not touch dependencies) |
+| GET | `/readyz` | none | `200` when PostgreSQL and Qdrant respond; otherwise `503` with dependency status (readiness) |
 
 ## Auth
 
@@ -42,6 +43,7 @@ Pagination: the user, member, and document **list** endpoints accept `limit`
 
 | Method | Path | Auth | Request | Response |
 |--------|------|------|---------|----------|
+| GET | `/api/v1/organizations` | bearer | — | `200` caller's organizations (paginated, membership-scoped) |
 | POST | `/api/v1/organizations` | bearer | `{ name (1–255) }` | `201` `OrganizationResponse` (creator becomes owner) |
 | POST | `/api/v1/organizations/{id}/members` | org admin/owner | `{ user_id (>0), role }` | `201` `OrganizationMemberResponse` |
 | GET | `/api/v1/organizations/{id}/members` | org member | — | `200` list (paginated) |
@@ -61,9 +63,10 @@ All under `/api/v1/organizations/{id}/documents`.
 |--------|------|------|---------|----------|
 | POST | `/documents` | org member | `{ name (1–255) }` | `201` `DocumentResponse` (metadata only, status `pending`) |
 | POST | `/documents/upload` | org member | multipart file | `201` `DocumentResponse` (queued for background processing) |
-| POST | `/documents/{doc_id}/versions` | org admin/owner | multipart file | `201` `DocumentResponse` (purges old vectors/chunks, bumps version, reprocesses) |
+| POST | `/documents/{doc_id}/versions` | org admin/owner | multipart file | `201` `DocumentResponse` (stores a new version; prior active generation remains retrievable until promotion) |
 | GET | `/documents` | org member | — | `200` list (paginated) |
 | GET | `/documents/{doc_id}` | org member | — | `200` `DocumentResponse` |
+| GET | `/documents/{doc_id}/chunks/{chunk_id}` | org member | — | `200` active tenant-scoped source passage |
 | PATCH | `/documents/{doc_id}` | org admin/owner | `{ status }` | `200` `DocumentResponse` (lifecycle guard) |
 | DELETE | `/documents/{doc_id}` | org admin/owner | — | `204` (purges vectors + stored file) |
 
@@ -93,9 +96,9 @@ PDF or DOCX, and magic bytes must match (`%PDF-` / `PK`). See
 | POST | `/api/v1/organizations/{id}/query` | org member | `RAGQueryRequest` | `200` `RAGQueryResponse` |
 | POST | `/api/v1/organizations/{id}/query/stream` | org member | `RAGQueryRequest` | SSE stream |
 
-`RAGQueryRequest`: `{ question (min length 1), document_ids?: list[int] }`.
-`document_ids` is optional; if present it must be non-empty (an empty list →
-**422**).
+`RAGQueryRequest`: `{ question (1–2000 non-whitespace characters), document_ids?: list[int] }`.
+Whitespace-only questions are trimmed/rejected with **422**. `document_ids` is
+optional; if present it must be non-empty (an empty list → **422**).
 
 `RAGQueryResponse`: `{ answer, sources: [ { citation_index, chunk_id,
 document_id, document_name, chunk_index, score, page_start, page_end } ] }`.
@@ -130,7 +133,7 @@ header. Domain errors map to specific statuses:
 | 422 | Pydantic validation (e.g. empty `document_ids`) |
 | 429 | Too many login attempts (`Retry-After` header set) |
 | 500 | Internal error (static "Internal server error"), LLM not configured |
-| 503 | Document deletion failed, LLM provider request failed |
+| 503 | Document deletion failed, LLM provider request failed, vector store temporarily unavailable |
 
 Generic 500s never leak stack traces or internals — only a static message and
 the request id.

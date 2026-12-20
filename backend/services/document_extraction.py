@@ -1,11 +1,11 @@
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 from typing import Any
 
 import pymupdf
 from docx import Document as DocxDocument
-from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml.ns import qn
 from docx.table import Table as DocxTable
 from docx.text.paragraph import Paragraph
@@ -24,6 +24,12 @@ MIN_TEXT_CHARS_PER_PAGE = 60
 # Fraction of pages that must have usable text before we consider
 # the PDF sufficiently extracted (otherwise flag for OCR).
 MIN_USABLE_PAGE_RATIO = 0.40
+
+MAX_PDF_PAGES = 500
+MAX_EXTRACTED_TEXT_CHARACTERS = 1_000_000
+MAX_DOCX_ARCHIVE_ENTRIES = 2_000
+MAX_DOCX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
+MAX_DOCX_COMPRESSION_RATIO = 100.0
 
 # DOCX style names used to detect document headings (case-insensitive).
 DOCX_HEADING_STYLES = {
@@ -166,12 +172,23 @@ def extract_pdf_document(
                     metadata[key.lower()] = value.strip()
             metadata["page_count_pdf"] = pdf.page_count
             metadata["is_encrypted"] = bool(pdf.is_encrypted)
+            if pdf.is_encrypted:
+                raise DocumentExtractionError("Encrypted PDFs are not supported")
+            if pdf.page_count > MAX_PDF_PAGES:
+                raise DocumentExtractionError(
+                    f"PDF exceeds the {MAX_PDF_PAGES}-page limit"
+                )
 
             pages: list[ExtractedPage] = []
+            extracted_characters = 0
             for page_number, page in enumerate(pdf, start=1):
-                pages.append(
-                    _extract_pdf_page_content(page, page_number)
-                )
+                extracted_page = _extract_pdf_page_content(page, page_number)
+                extracted_characters += len(extracted_page.text)
+                if extracted_characters > MAX_EXTRACTED_TEXT_CHARACTERS:
+                    raise DocumentExtractionError(
+                        "Extracted document text exceeds the maximum allowed size"
+                    )
+                pages.append(extracted_page)
 
         image_only_pages = tuple(
             page.page_number
@@ -276,10 +293,40 @@ def _docx_format_table(table: DocxTable) -> list[str]:
     return rows_out
 
 
+def _validate_docx_archive(content: bytes) -> None:
+    """Reject oversized or highly-compressed DOCX ZIP containers before parsing."""
+    try:
+        with ZipFile(BytesIO(content)) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_DOCX_ARCHIVE_ENTRIES:
+                raise DocumentExtractionError("DOCX archive contains too many entries")
+            uncompressed_size = sum(entry.file_size for entry in entries)
+            if uncompressed_size > MAX_DOCX_UNCOMPRESSED_BYTES:
+                raise DocumentExtractionError(
+                    "DOCX archive exceeds the maximum uncompressed size"
+                )
+            for entry in entries:
+                if entry.flag_bits & 0x1:
+                    raise DocumentExtractionError(
+                        "Encrypted DOCX archives are not supported"
+                    )
+                if entry.file_size:
+                    ratio = entry.file_size / max(entry.compress_size, 1)
+                    if ratio > MAX_DOCX_COMPRESSION_RATIO:
+                        raise DocumentExtractionError(
+                            "DOCX archive compression ratio exceeds the allowed limit"
+                        )
+    except DocumentExtractionError:
+        raise
+    except (BadZipFile, OSError, ValueError) as exc:
+        raise DocumentExtractionError("Invalid DOCX archive") from exc
+
+
 def extract_docx_document(
     content: bytes,
 ) -> ExtractedDocument:
     try:
+        _validate_docx_archive(content)
         document = DocxDocument(
             BytesIO(content)
         )
@@ -329,9 +376,14 @@ def extract_docx_document(
                 parts.extend(_docx_format_table(table))
 
         # DOCX has no fixed pagination, so the body is one logical page.
+        extracted_text = "\n".join(parts)
+        if len(extracted_text) > MAX_EXTRACTED_TEXT_CHARACTERS:
+            raise DocumentExtractionError(
+                "Extracted document text exceeds the maximum allowed size"
+            )
         page = ExtractedPage(
             page_number=1,
-            text="\n".join(parts),
+            text=extracted_text,
         )
 
         return ExtractedDocument(

@@ -4,12 +4,8 @@ from backend.core.exceptions import (
     OrganizationAccessDeniedError,
     OrganizationMembershipAlreadyExistsError,
     OrganizationMembershipRequiredError,
-    UserNotFoundError,
 )
-from backend.db.models import OrganizationRole, User
-from backend.repositories.organization_repository import (
-    get_membership,
-)
+from backend.db.models import OrganizationMembership, OrganizationRole, User
 from backend.services.organization_membership_service import (
     add_organization_member_service,
 )
@@ -87,10 +83,7 @@ def test_admin_can_add_member(db):
         user_id=owner.id,
     )
 
-    admin_membership = __import__(
-        "backend.db.models",
-        fromlist=["OrganizationMembership"],
-    ).OrganizationMembership(
+    admin_membership = OrganizationMembership(
         organization_id=organization.id,
         user_id=admin.id,
         role=OrganizationRole.ADMIN,
@@ -137,10 +130,7 @@ def test_member_cannot_add_member(db):
         user_id=owner.id,
     )
 
-    member_membership = __import__(
-        "backend.db.models",
-        fromlist=["OrganizationMembership"],
-    ).OrganizationMembership(
+    member_membership = OrganizationMembership(
         organization_id=organization.id,
         user_id=member.id,
         role=OrganizationRole.MEMBER,

@@ -222,6 +222,37 @@ def test_pending_to_failed_is_allowed(client):
     assert response.json()["status"] == "failed"
 
 
+def test_failed_document_retry_is_enqueued_immediately(client, db, monkeypatch):
+    from backend.db.models import Document
+
+    token = register_and_login(client, "lifecycle-immediate-retry@example.com")
+    organization_id = create_organization(
+        client, token, "Lifecycle Immediate Retry Company"
+    )
+    document_id = create_document(client, token, organization_id)
+    document = db.query(Document).filter(Document.id == document_id).first()
+    assert document is not None
+    document.storage_key = f"organizations/{organization_id}/documents/{document_id}/retry.pdf"
+    db.commit()
+    assert patch_status(
+        client, token, organization_id, document_id, "failed"
+    ).status_code == 200
+
+    calls = []
+    monkeypatch.setattr(
+        "backend.api.v1.documents.process_document_background",
+        lambda *args: calls.append(args),
+    )
+    response = patch_status(
+        client, token, organization_id, document_id, "pending"
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "pending"
+    assert len(calls) == 1
+    assert calls[0][0] == document_id
+    assert callable(calls[0][1])
+
+
 def test_failed_to_pending_is_allowed(client):
     token = register_and_login(
         client,

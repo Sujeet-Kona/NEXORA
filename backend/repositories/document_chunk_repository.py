@@ -206,3 +206,61 @@ def replace_document_chunks_for_attempt(
     db.add_all(records)
     db.flush()
     return records
+
+
+
+def get_document_chunk_for_citation(
+    db: Session,
+    document_id: int,
+    organization_id: int,
+    chunk_id: int,
+):
+    """Resolve a citation only from the document's currently retrievable data."""
+    document = (
+        db.query(Document)
+        .filter(
+            Document.id == document_id,
+            Document.organization_id == organization_id,
+        )
+        .first()
+    )
+    if document is None:
+        return None
+
+    if document.active_generation_id is not None:
+        from backend.db.models import (
+            DocumentGenerationChunk,
+            DocumentProcessingGeneration,
+        )
+
+        return (
+            db.query(DocumentGenerationChunk)
+            .join(
+                DocumentProcessingGeneration,
+                DocumentProcessingGeneration.id
+                == DocumentGenerationChunk.generation_id,
+            )
+            .filter(
+                DocumentGenerationChunk.id == chunk_id,
+                DocumentGenerationChunk.document_id == document_id,
+                DocumentGenerationChunk.organization_id == organization_id,
+                DocumentGenerationChunk.generation_id == document.active_generation_id,
+                DocumentProcessingGeneration.document_id == document_id,
+                DocumentProcessingGeneration.organization_id == organization_id,
+                DocumentProcessingGeneration.status == "active",
+            )
+            .first()
+        )
+
+    if document.status != DocumentStatus.READY:
+        return None
+
+    return (
+        db.query(DocumentChunk)
+        .filter(
+            DocumentChunk.id == chunk_id,
+            DocumentChunk.document_id == document_id,
+            DocumentChunk.organization_id == organization_id,
+        )
+        .first()
+    )

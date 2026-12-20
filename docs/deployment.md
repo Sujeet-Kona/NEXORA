@@ -1,7 +1,72 @@
 # Deployment
 
-This document covers how NEXORA is packaged and deployed, and the **verification
-status** of each part as of 2026-12-18.
+This document is a reference for packaging and optional deployment experiments.
+Deployment infrastructure is not a completion criterion for NEXORA's
+portfolio-focused engineering goal. The primary evidence for code quality is
+the repository's architecture, reproducible evaluation, automated tests, and
+exact-head CI checks.
+
+## Current integration verification (2026-12-20)
+
+PR #30 head `54d3c3212d79e12f6e559d1786e6e76c828b2bc5` passed GitHub Actions run
+[#677](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414).
+The PostgreSQL/Qdrant test job completed production Compose configuration and
+stack smoke checks, database migrations, dependency security audit, backend
+byte-compilation, Ruff lint, the deterministic offline retrieval benchmark,
+and **769 tests** (149.14 seconds). The separate native ARM64 production API
+image build also passed.
+
+The Playwright browser suite uses mocked API responses; it validates frontend
+behavior but is not a live browser-to-backend end-to-end run. This is
+repository/CI evidence, not a live deployment claim. It does not establish
+target-host model performance, external-provider availability, off-host
+backup, or a completed isolated restore drill. The successful Compose smoke
+test validates the CI environment only.
+
+## OCI Always Free target sizing (checked 2026-12-19)
+
+Oracle's current Always Free allowance for `VM.Standard.A1.Flex` is the first
+1,500 OCPU-hours and 9,000 GB-hours per month, equivalent to **2 OCPUs and
+12 GB RAM for one continuously running VM**. Do not plan this deployment around
+the older 4-OCPU/24-GB figures sometimes quoted in tutorials.
+
+The published Always Free storage allowance includes **200 GB total block
+volume** (boot and attached volumes combined) and **20 GB Object Storage** with
+50,000 Object Storage API requests per month. Object Storage is the intended
+destination for encrypted off-host backups, subject to those quotas.
+
+Important region and capacity constraints:
+
+- Always Free A1 compute and Always Free block volumes must be provisioned in
+  the tenancy's home region.
+- The home region cannot be changed after the tenancy is provisioned.
+- Oracle warns that A1 capacity can be temporarily unavailable; an
+  out-of-host-capacity error may require trying another availability domain or
+  waiting. It does not guarantee capacity in either Indian region.
+- Oracle lists Hyderabad (`ap-hyderabad-1`) and Mumbai (`ap-mumbai-1`) as
+  Indian regions. Choose the home region before account creation.
+- Account verification may require a phone number and a credit card.
+
+For this 2-OCPU/12-GB target, use the OpenRouter free route for LLM generation
+rather than running the default 8B Ollama model locally. Keep BGE-M3 embeddings
+and the cross-encoder local only if measured memory and latency are acceptable
+on the actual VM. This has not yet been verified. OpenRouter receives retrieved
+document passages; use only public or synthetic demo documents unless its
+current data-handling terms are suitable.
+
+Official references:
+- [Always Free resource limits](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+- [OCI home-region rules](https://docs.oracle.com/en-us/iaas/Content/Identity/Tasks/managingregions.htm)
+- [OCI regions and availability domains](https://docs.oracle.com/en-us/iaas/Content/General/Concepts/regions.htm)
+- [Oracle Cloud Free Tier](https://www.oracle.com/cloud/free/)
+
+No OCI VM, DNS record, or public deployment is claimed until the account owner
+creates the tenancy, chooses its home region, and provisions the Always Free
+resources.
+
+The production Compose file uses project-scoped container names (no fixed `container_name`) so a separate `-p` project can be used for restore testing. Only the API port is published and it defaults to loopback.
+
+See [backup and restore](backup-restore.md) for the encrypted single-host backup and isolated restore scripts. A successful script invocation is not a completed disaster-recovery sign-off until the application-level checks are recorded.
 
 ## Packaging artifacts
 
@@ -12,7 +77,7 @@ status** of each part as of 2026-12-18.
 | `docker-compose.prod.yml` | Wires API + `postgres:17` + `qdrant:v1.19.1` with named volumes. |
 | `docker-compose.yml` | Dev-only: Postgres + Qdrant (no API). |
 | `.dockerignore` | Keeps `.git`, `.venv`, `.env`, tests, caches, and `*.md` out of the image. |
-| `.github/workflows/ci.yml` | CI: PostgreSQL 17 + Qdrant services, Qdrant readiness, production Compose syntax validation, migrations, `pip-audit`, compileall, `pytest -q`. |
+| `.github/workflows/ci.yml` | CI: PostgreSQL 17 + Qdrant services, production Compose build/start/readiness and frontend smoke, migrations, `pip-audit`, compileall, Ruff, Playwright browser E2E, pytest, and native ARM64 image build. |
 
 ## The API image
 
@@ -21,12 +86,24 @@ status** of each part as of 2026-12-18.
   into a virtualenv at `/opt/venv`.
 - **Runtime** stage copies the venv + `backend` + `alembic` + `alembic.ini` +
   entrypoint, creates a non-root system user `app`, sets `PYTHONUNBUFFERED=1`,
-  `PYTHONDONTWRITEBYTECODE=1`, `STORAGE_PATH=/app/storage`, `chown`s the storage
-  dir, and runs as `USER app`.
-- `EXPOSE 8000`; `HEALTHCHECK` hits `http://127.0.0.1:8000/health` every 30s
+  `PYTHONDONTWRITEBYTECODE=1`, `STORAGE_PATH=/app/storage`, and
+  `HF_HOME=/app/.cache/huggingface`; creates and `chown`s both writable
+  directories, and runs as `USER app`.
+- `EXPOSE 8000`; `HEALTHCHECK` hits `http://127.0.0.1:8000/readyz` every 30s
   (timeout 5s, start-period 60s, 3 retries).
 - `ENTRYPOINT ["./docker-entrypoint.sh"]`,
   `CMD ["uvicorn","backend.main:app","--host","0.0.0.0","--port","8000"]`.
+
+## API runtime hardening
+
+The API container runs with a minimal privilege set: `no-new-privileges`,
+all Linux capabilities dropped, and an init process for signal reaping.
+Its Compose stop grace period is 300 seconds to match the document worker and
+backup shutdown allowance. The image healthcheck uses `/readyz` (PostgreSQL
+and Qdrant readiness), while `/health` remains a liveness-only endpoint.
+Neither endpoint verifies that the external LLM provider is reachable or that
+a model can generate successfully; perform a live inference smoke test after
+deployment.
 
 ## Entrypoint behavior
 
@@ -50,14 +127,19 @@ status** of each part as of 2026-12-18.
   before startup recovery touches the vector store.
 - **api** — `build: .`, image `nexora-api:latest`, `depends_on` postgres
   (`service_healthy`) and qdrant (`service_healthy`), `restart: unless-stopped`,
-  `extra_hosts: host.docker.internal:host-gateway`, ports
-  `${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000`, named volume
-  `api_storage`. The default loopback bind prevents direct public access; a host
+  `extra_hosts: host.docker.internal:host-gateway`, `init: true`,
+  `no-new-privileges`, all Linux capabilities dropped, a 300-second stop grace
+  period, ports `${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000`, and
+  named volume `api_storage`. The default loopback bind prevents direct public access; a host
   reverse proxy terminates TLS and forwards to `127.0.0.1:${API_PORT:-8000}`.
 
 **Required variables** (compose uses `:?` so it refuses to start without them):
-`POSTGRES_PASSWORD`, `JWT_SECRET_KEY`. `DATABASE_URL` is built from
-`POSTGRES_*`; `QDRANT_URL=http://qdrant:6333`; `OLLAMA_BASE_URL` defaults to
+`POSTGRES_PASSWORD`, `JWT_SECRET_KEY`. Compose passes PostgreSQL host, port,
+user, password and database to the API as separate `POSTGRES_*` variables.
+`DATABASE_URL` intentionally contains no password; application startup and
+Alembic construct the final SQLAlchemy URL with `URL.create()`, which safely
+escapes reserved characters in passwords. `QDRANT_URL=http://qdrant:6333`;
+`OLLAMA_BASE_URL` defaults to
 `http://host.docker.internal:11434` (Ollama runs on the Docker host);
 `OLLAMA_MODEL` defaults to `qwen3:8b`; `ENVIRONMENT` defaults to `production`.
 
@@ -114,6 +196,28 @@ docker compose --env-file /secure/path/prod.env \
 grep '^OLLAMA_BASE_URL=' /secure/path/prod.env
 ```
 
+
+## Zero-cost OpenRouter generation configuration
+
+For the free-router demo, set these values in the private production env file (do not put the key in Git):
+
+```dotenv
+LLM_PROVIDER=openai
+OPENAI_BASE_URL=https://openrouter.ai/api/v1
+OPENAI_MODEL=openrouter/free
+OPENAI_API_KEY=your-openrouter-key
+OPENAI_TIMEOUT=120
+OPENAI_MAX_TOKENS=512
+```
+
+The free router's available models, limits and availability can change. NEXORA must fail with a provider error when the selected route is unavailable; do not configure an automatic paid-provider fallback. OpenRouter receives the user question and retrieved document context. Use public or synthetic demo documents unless the provider's current data-handling terms are appropriate for the information being sent. This is not private, local-only inference.
+
+## Caddy reverse proxy
+
+The repository includes `deploy/Caddyfile` as a host-level reverse-proxy template. Point the domain's DNS A/AAAA records at the VM, install Caddy on the host, export `NEXORA_DOMAIN`, and run Caddy with that file. Caddy obtains and renews HTTPS certificates automatically when DNS and inbound TCP ports 80/443 are correctly configured.
+
+The API remains bound to `127.0.0.1:8000`; only Caddy should accept public HTTP/HTTPS traffic. If `API_PORT` changes, update the upstream in the Caddyfile. Do not expose PostgreSQL or Qdrant ports.
+
 ## Start the production stack
 
 Use an explicit production env file (see the **WARNING** above — a bare
@@ -143,7 +247,7 @@ python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 To skip migrations on start: pass `RUN_MIGRATIONS=false` to the `api` service.
 
-## Historical verification status (2026-09-28)
+## Historical local verification status (2026-09-28 — superseded for CI image/Compose smoke only)
 
 | Check | Command | Result |
 |-------|---------|--------|
@@ -163,8 +267,9 @@ offline and passed, and the required-variable guards (`POSTGRES_PASSWORD`,
 Docker is now available for local development: the PostgreSQL 17 and Qdrant
 1.19.1 development containers have been started and their health checks passed.
 The production Docker image build and isolated `docker-compose.prod.yml` stack
-have **not yet been verified**; complete the smoke-test procedure below before
-claiming production-container verification.
+had **not yet been verified at that historical checkpoint**. This was
+superseded by the successful production Compose smoke and ARM64 image build in
+CI run [#50501784944](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50501784944).
 
 ### Exact commands to finish Docker verification
 
@@ -190,7 +295,8 @@ docker compose -p nexora_verify --env-file .env.verify \
 
 # 4. Wait for health, then check
 docker compose -p nexora_verify -f docker-compose.prod.yml ps
-curl -fsS http://127.0.0.1:8000/health   # expect {"status":"ok"}
+curl -fsS http://127.0.0.1:8000/health   # liveness: {"status":"ok"}
+curl -fsS http://127.0.0.1:8000/readyz   # readiness: {"status":"ready"}
 
 # 5. Inspect logs for secrets / leaks (should show none)
 docker compose -p nexora_verify -f docker-compose.prod.yml logs api | grep -iE 'password|secret|token' || echo "no secrets in logs"
@@ -220,30 +326,25 @@ and on pull requests:
   CI-only insecure `JWT_SECRET_KEY`, `JWT_ALGORITHM=HS256`,
   `STORAGE_BACKEND=local`, `STORAGE_PATH=storage`. `ENVIRONMENT` is **not** set
   (so it defaults to development and prod fail-fast is not triggered).
-- Steps: checkout → setup-python 3.12 (pip cache) → install deps → validate
-  production Compose syntax with throwaway credentials → `alembic upgrade head`
-  → `pip-audit -r requirements.txt` → `python -m compileall -q backend` →
-  `pytest -q` with JUnit report upload.
+- Steps: checkout → setup-python 3.12 → install deps and Chromium → wait for
+  Qdrant → validate production Compose → build/start an isolated production
+  Compose stack and check health/readiness/frontend assets/model-cache
+  permissions → apply migrations → `pip-audit -r requirements.txt` →
+  `python -m compileall -q backend` → Ruff → Playwright-enabled `pytest -q`
+  with JUnit report upload. A separate native ARM64 runner builds the API image.
 
 ## Recommended production architecture
 
-Keep NEXORA a **modular monolith**. A reasonable production topology:
+Keep NEXORA a **single-host modular monolith** for the current zero-cost demo:
 
-- **1..N stateless API replicas** behind a load balancer / reverse proxy
-  (TLS terminated at the proxy). Each replica lazily builds its own embedding /
-  Qdrant / LLM singletons, so horizontal scaling is safe.
-- **Managed or self-hosted PostgreSQL 17** with backups and a tested restore.
-- **Qdrant** (self-hosted or Qdrant Cloud with `QDRANT_API_KEY`), persistent
-  volume.
-- **Ollama** (or an OpenAI-compatible gateway) on a GPU host; set
-  `OLLAMA_BASE_URL` accordingly.
-- **Object storage** for uploads if you scale beyond a single shared volume
-  (only `local` storage is implemented today; a shared/persistent volume is
-  required for multi-replica).
+- One API service/worker behind the host Caddy reverse proxy.
+- PostgreSQL 17 and Qdrant 1.19.1 on the private Compose network with named persistent volumes.
+- Local document storage on the persistent API storage volume.
+- OpenRouter free-router inference or an explicitly configured local Ollama endpoint.
+- Encrypted backups copied off the VM, with an isolated restore drill.
 
-Caveats to resolve before real production traffic (see
-[deployment-readiness.md](deployment-readiness.md)): the login throttle is
-per-process (not shared across replicas), uploads use local disk storage, and
-CI's `pip-audit` check covers the pinned `requirements.txt` dependencies only;
-it does not scan the base image, operating-system packages, or the full deployed
-runtime environment.
+Do **not** scale this deployment to multiple API replicas yet. Login/upload/RAG throttles are process-local, document processing runs in the API process, and local document storage is not a shared object store. A multi-replica design requires a shared rate limiter, shared durable storage, and a separately operated worker/queue architecture with tested concurrency semantics.
+
+The current Compose file publishes only the API port, loopback-bound by default. Caddy is configured on the host using `deploy/Caddyfile`; only TCP 80/443 should be public, with SSH restricted to the operator's source IP. PostgreSQL and Qdrant must remain unpublished.
+
+Caveats before real production traffic: the backup/restore scripts are present but no isolated restore drill is claimed; target-VM model performance, external-provider quota behavior and public deployment are not verified. Browser E2E is now verified in GitHub Actions, not against a live OCI deployment. CI's `pip-audit` covers pinned Python requirements, not the base image, OS packages or the entire deployed runtime.

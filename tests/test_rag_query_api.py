@@ -5,7 +5,7 @@ import json
 import pytest
 
 from backend.core.config import settings
-from backend.core.exceptions import LLMGenerationError
+from backend.core.exceptions import LLMGenerationError, VectorStoreError
 from backend.db.models import User
 from backend.services.providers import (
     get_embedding_service,
@@ -916,3 +916,162 @@ def test_query_rejects_unbounded_inputs(client):
     )
 
     assert too_many_documents.status_code == 422
+
+
+
+@pytest.mark.parametrize("endpoint", ["query", "query/stream"])
+def test_query_rejects_whitespace_only_question(client, endpoint):
+    token = register_and_login(
+        client, f"rag-whitespace-{endpoint.replace('/', '-')}@example.com"
+    )
+    organization_id = create_organization(
+        client, token, "RAG Whitespace Company"
+    )
+    response = client.post(
+        f"/api/v1/organizations/{organization_id}/{endpoint}",
+        json={"question": " \t\n  "},
+        headers=auth_header(token),
+    )
+    assert response.status_code == 422
+    assert "Question cannot be empty" in response.text
+
+
+@pytest.mark.parametrize("endpoint", ["query", "query/stream"])
+def test_openrouter_quota_is_not_consumed_when_retrieval_has_no_context(
+    client, monkeypatch, endpoint,
+):
+    from backend.services.request_throttle import openrouter_free_throttle, query_throttle
+
+    token = register_and_login(
+        client, f"openrouter-empty-{endpoint.replace('/', '-')}@example.com"
+    )
+    organization_id = create_organization(client, token, "OpenRouter Empty Company")
+    stub_query_dependencies(monkeypatch)
+    monkeypatch.setattr(settings, "llm_provider", "openai")
+    monkeypatch.setattr(settings, "openai_base_url", "https://openrouter.ai/api/v1")
+    calls = []
+    monkeypatch.setattr(
+        "backend.api.v1.rag.enforce_rate_limit",
+        lambda throttle, key: calls.append((throttle, key)),
+    )
+    response = client.post(
+        f"/api/v1/organizations/{organization_id}/{endpoint}",
+        json={"question": "What does the empty corpus say?"},
+        headers=auth_header(token),
+    )
+    assert response.status_code == 200
+    assert [throttle for throttle, _ in calls] == [query_throttle]
+    assert all(throttle is not openrouter_free_throttle for throttle, _ in calls)
+
+
+def test_openrouter_quota_is_checked_after_retrieval_before_generation(
+    client, db, monkeypatch,
+):
+    from backend.services.request_throttle import query_throttle
+    from backend.services import rag_service
+
+    tenant = build_query_tenant(
+        client, db, "openrouter-context@example.com", "OpenRouter Context Company"
+    )
+    document = create_document(
+        db=db, organization_id=tenant["organization_id"],
+        uploaded_by=tenant["user"].id, name="policy.pdf",
+    )
+    chunk = create_document_chunk(
+        db=db, document_id=document.id,
+        organization_id=tenant["organization_id"], chunk_index=0,
+        text="Employees receive 20 days of annual leave.",
+    )
+    db.commit()
+    db.refresh(chunk)
+    llm = stub_query_dependencies(monkeypatch, points=[(chunk.id, 0.95)])
+    monkeypatch.setattr(settings, "llm_provider", "openai")
+    monkeypatch.setattr(settings, "openai_base_url", "https://openrouter.ai/api/v1")
+    order = []
+    original_retrieve = rag_service.hybrid_retrieve_chunks
+    def tracked_retrieve(**kwargs):
+        order.append("retrieval")
+        return original_retrieve(**kwargs)
+    monkeypatch.setattr(rag_service, "hybrid_retrieve_chunks", tracked_retrieve)
+    def record_limit(throttle, key):
+        order.append("query-limit" if throttle is query_throttle else "openrouter-limit")
+    monkeypatch.setattr("backend.api.v1.rag.enforce_rate_limit", record_limit)
+    original_generate = rag_service.generate_answer
+    def tracked_generate(**kwargs):
+        order.append("generation")
+        return original_generate(**kwargs)
+    monkeypatch.setattr(rag_service, "generate_answer", tracked_generate)
+    response = post_query(client, tenant, "How many annual leave days?")
+    assert response.status_code == 200
+    assert order.index("retrieval") < order.index("openrouter-limit") < order.index("generation")
+    llm.generate.assert_called_once()
+
+
+def test_query_returns_503_when_vector_store_fails(
+    client,
+    db,
+    monkeypatch,
+):
+    tenant = build_query_tenant(
+        client,
+        db,
+        "vector-store-failure@example.com",
+        "Vector Store Failure Company",
+    )
+    stub_query_dependencies(monkeypatch)
+    monkeypatch.setattr(
+        "backend.services.rag_service.hybrid_retrieve_chunks",
+        Mock(
+            side_effect=VectorStoreError(
+                "Qdrant internal endpoint and credential details"
+            )
+        ),
+    )
+
+    response = post_query(
+        client,
+        tenant,
+        "How many annual leave days?",
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Vector store temporarily unavailable"
+    }
+    assert "credential" not in response.text
+    assert "endpoint" not in response.text
+
+
+def test_query_stream_returns_503_when_vector_store_fails(
+    client,
+    db,
+    monkeypatch,
+):
+    tenant = build_query_tenant(
+        client,
+        db,
+        "stream-vector-store-failure@example.com",
+        "Stream Vector Store Failure Company",
+    )
+    stub_query_dependencies(monkeypatch)
+    monkeypatch.setattr(
+        "backend.services.rag_service.hybrid_retrieve_chunks",
+        Mock(
+            side_effect=VectorStoreError(
+                "Qdrant internal endpoint and credential details"
+            )
+        ),
+    )
+
+    response = post_stream(
+        client,
+        tenant,
+        "How many annual leave days?",
+    )
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Vector store temporarily unavailable"
+    }
+    assert "credential" not in response.text
+    assert "endpoint" not in response.text

@@ -20,6 +20,7 @@ from backend.core.exceptions import (
     TooManyLoginAttemptsError,
     UserAlreadyExistsError,
     UserNotFoundError,
+    VectorStoreError,
 )
 from backend.core.logging import LOGGER_NAME
 
@@ -125,6 +126,24 @@ async def llm_configuration_error_handler(
     )
 
 
+async def vector_store_error_handler(
+    request: Request,
+    exc: VectorStoreError,
+) -> JSONResponse:
+    logger.warning(
+        "Vector store request failed",
+        extra={
+            "method": request.method,
+            "path": request.url.path,
+            "reason": str(exc),
+        },
+    )
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Vector store temporarily unavailable"},
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     for exc_class, status_code in SIMPLE_EXCEPTION_STATUS.items():
         app.add_exception_handler(
@@ -150,4 +169,9 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         LLMConfigurationError,
         llm_configuration_error_handler,
+    )
+
+    app.add_exception_handler(
+        VectorStoreError,
+        vector_store_error_handler,
     )

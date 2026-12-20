@@ -8,9 +8,10 @@ in NEXORA today, with where each lives in the code.
 | Area | Control | Status |
 |------|---------|--------|
 | Password storage | Argon2 (`pwdlib` recommended) | Implemented |
-| Login timing | Constant-time (always one Argon2 verify, dummy hash for unknown users) | Implemented |
+| Login timing | Dummy-hash Argon2 verification for unknown users; reduces obvious timing differences but is not a strict constant-time endpoint guarantee | Implemented |
 | Brute force | Per-email in-process throttle → 429 + `Retry-After` | Implemented |
-| Access tokens | JWT HS256, `exp` required, 30-min default | Implemented |
+| Expensive endpoints | Bounded per-user/org upload and RAG throttles; OpenRouter daily guard | Implemented, process-local |
+| Access tokens | JWT HS256, `exp` required, 30-min default; no `jti` denylist | Implemented, short-lived |
 | Refresh tokens | Random 32-byte, stored as SHA-256, rotated + revocable, 30-day default | Implemented |
 | JWT secret strength | Prod startup rejects <32 chars or known-weak secrets | Implemented |
 | CORS | Disabled unless configured; wildcard rejected in production | Implemented |
@@ -26,21 +27,29 @@ in NEXORA today, with where each lives in the code.
 ## Passwords and login
 
 - **Argon2** hashing; plaintext never stored.
-- A precomputed **dummy hash** ensures login always does exactly one Argon2
-  verification, so response time does not reveal whether an email is registered
-  (no account enumeration).
+- A precomputed **dummy hash** ensures known and unknown accounts each
+  perform one Argon2 verification. This reduces the obvious timing difference
+  caused by skipping password hashing for unknown accounts; it is not a strict
+  constant-time guarantee for the full request, whose database, scheduling, and
+  network timings can still vary.
 - Failed login → throttle records a failure, `login.failure` audit event, and a
   uniform **401**. The throttle (`login_throttle.py`) is thread-safe, in-process,
-  caps tracked emails at 10,000, and uses an injectable clock for tests. After
-  `LOGIN_MAX_FAILED_ATTEMPTS` (5) it locks the email for `LOGIN_LOCKOUT_SECONDS`
-  (300) and returns **429**.
+  caps tracked emails at 10,000, and uses an injectable clock for tests. At
+  capacity it preserves existing tracked state and does not add new distinct
+  addresses until expired lockouts can be pruned; per-email protection for
+  untracked addresses is therefore best-effort during address spraying. After
+  `LOGIN_MAX_FAILED_ATTEMPTS` (5) it locks a tracked email for
+  `LOGIN_LOCKOUT_SECONDS` (300) and returns **429**.
 
 ## Tokens
 
 - Access tokens are JWTs signed with `JWT_SECRET_KEY` (HS256). Decoding
-  **requires** an `exp` claim.
+  **requires** an `exp` claim. They do not currently carry a `jti` and there is
+  no access-token denylist; an issued access token remains valid until expiry
+  (30 minutes by default), even after logout.
 - Refresh tokens are `secrets.token_urlsafe(32)`; only the **SHA-256 hash** is
-  stored. Refresh **rotates** (old revoked, new issued); logout revokes.
+  stored. Refresh **rotates** (old revoked, new issued); logout revokes the
+  presented refresh token. Refresh-token family-wide revocation is not implemented.
 - `get_current_user` returns the same 401 message for every failure mode.
 
 ## Production configuration validation
@@ -129,18 +138,26 @@ See [multi-tenancy.md](multi-tenancy.md).
 
 ## Dependency risk
 
-- All dependencies are **pinned** to exact versions in `requirements.txt`
-  (36 lines). CI installs from this file, so builds are reproducible.
+- Direct production requirements are pinned in `requirements.txt`; transitive
+  packages are resolved by pip from those constraints at install time.
 - `torch` is a transitive dependency of `sentence-transformers` (not pinned
-  directly).
-- No known unused heavyweight frameworks (LangChain core / LangGraph were
-  removed; Redis/Celery are not used).
-- CI runs `pip-audit -r requirements.txt` on every workflow run, covering the
-  pinned production requirements. This is a dependency advisory check, not a
-  complete application security assessment or a substitute for reviewing
-  transitive/runtime images and deployment configuration. Re-run the audit
-  before releases and review any newly disclosed advisories (see
-  [deployment-readiness.md](deployment-readiness.md)).
+  directly). No known unused heavyweight frameworks (LangChain core / LangGraph
+  were removed; Redis/Celery are not used).
+- CI runs `pip-audit -r requirements-dev.txt`, which includes the production
+  requirements and resolves the runtime plus test dependency graph, including
+  transitive packages. It checks Python package advisories; it does not audit
+  OS packages in the container base image or replace deployment review.
+
+## Browser security headers
+
+The frontend document at `/` receives a Content Security Policy; all API
+responses also receive `X-Frame-Options: DENY`, `X-Content-Type-Options:
+nosniff`, a strict referrer policy, and a restrictive Permissions Policy. The
+CSP permits the Google Fonts stylesheet and font host used by the frontend;
+inline styles remain allowed for its runtime layout effects, while scripts are
+restricted to same-origin. FastAPI's built-in `/docs` and `/redoc` pages are
+excluded from this CSP because their bootstrap scripts and assets are loaded
+inline/from a CDN; the other defensive response headers still apply.
 
 ## Known limitations (honest)
 
@@ -148,6 +165,5 @@ See [multi-tenancy.md](multi-tenancy.md).
   replica independently (an attacker spreading attempts across replicas gets a
   higher combined budget). A shared store (e.g. Redis) would be needed for a
   global limit — deliberately out of scope for the modular monolith.
-- No rate limiting beyond login throttling (e.g. per-IP API rate limits) is
-  implemented.
-- CI runs `pip-audit -r requirements.txt` against the pinned production requirements. This does not cover every transitive runtime/image or deployment risk, and it is not a complete security assessment.
+- Upload and RAG request throttles plus the OpenRouter daily guard are also implemented, but they are bounded and process-local. They are suitable only for the documented single-worker demo; multiple workers/replicas require a shared rate-limit store. These are not global per-IP limits.
+- CI runs `pip-audit -r requirements-dev.txt`, covering the production requirements plus the resolved test dependency graph. This does not audit OS packages in the container image or cover every deployment risk, and it is not a complete security assessment.

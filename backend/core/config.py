@@ -1,5 +1,6 @@
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import URL
 
 
 SUPPORTED_LLM_PROVIDERS = ("ollama", "openai")
@@ -9,6 +10,14 @@ SUPPORTED_ENVIRONMENTS = (
     "testing",
     "staging",
     "production",
+)
+
+SUPPORTED_LOG_LEVELS = (
+    "CRITICAL",
+    "ERROR",
+    "WARNING",
+    "INFO",
+    "DEBUG",
 )
 
 # Environments where unsafe configuration must prevent startup.
@@ -42,8 +51,14 @@ WEAK_JWT_SECRETS = frozenset(
 
 class Settings(BaseSettings):
     environment: str = "development"
+    log_level: str = "INFO"
 
     database_url: str
+    postgres_host: str = "localhost"
+    postgres_port: int = Field(default=5432, ge=1, le=65535)
+    postgres_user: str = "nexora"
+    postgres_password: str | None = None
+    postgres_db: str = "nexora"
     jwt_secret_key: str
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
@@ -107,6 +122,19 @@ class Settings(BaseSettings):
 
         return environment
 
+    @field_validator("log_level")
+    @classmethod
+    def validate_log_level(cls, value: str) -> str:
+        level = value.strip().upper()
+
+        if level not in SUPPORTED_LOG_LEVELS:
+            raise ValueError(
+                "LOG_LEVEL must be one of "
+                f"{', '.join(SUPPORTED_LOG_LEVELS)}"
+            )
+
+        return level
+
     @field_validator("jwt_algorithm")
     @classmethod
     def validate_jwt_algorithm(cls, value: str) -> str:
@@ -132,6 +160,23 @@ class Settings(BaseSettings):
             )
 
         return provider
+
+    @property
+    def resolved_database_url(self) -> str:
+        # Build the production URL from discrete credentials so passwords
+        # containing @, :, /, #, or other reserved characters are escaped
+        # correctly instead of being interpolated into a URL by Compose.
+        if self.postgres_password is None:
+            return self.database_url
+
+        return URL.create(
+            drivername="postgresql+psycopg",
+            username=self.postgres_user,
+            password=self.postgres_password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        ).render_as_string(hide_password=False)
 
     @property
     def is_production(self) -> bool:

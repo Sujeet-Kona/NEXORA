@@ -8,7 +8,7 @@ from backend.core.security import (
     hash_refresh_token,
     verify_password,
 )
-from backend.db.models import RefreshToken, User
+from backend.db.models import User
 from backend.repositories.refresh_token_repository import (
     get_refresh_token_by_hash,
 )

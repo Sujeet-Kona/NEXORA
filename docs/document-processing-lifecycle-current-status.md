@@ -1,28 +1,22 @@
 # NEXORA document-processing lifecycle: current status
 
-**Reviewed:** 2026-12-18  
-**Current implementation PR:** [#28](https://github.com/Sujeet-Kona/NEXORA/pull/28)  
-**Working branch:** `fix/durable-document-lifecycle`  
-**Base:** `feat/document-processing-attempt-ownership` at `929c62a0a088fb95872a9209c136aaca2bec4b9d`  
-**Validation:** PR #28 remains draft. CI run #536 passed 706 tests with PostgreSQL and Qdrant; it tested application code at `30e11fba494da93694d7ca86080f6fffce04081c`. The current head contains documentation-only changes after that tested revision. No local test run is claimed.
+**Snapshot updated:** 2026-12-20  
+**Current integration PR:** [#30](https://github.com/Sujeet-Kona/NEXORA/pull/30)  
+**Working branch:** `feat/frontend-production-integration`  
+**Last CI-verified implementation head:** `583c1efed42b582432a1e03b851d28b60326c29e`  
+**Validation:** GitHub Actions run [#672](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50614465358) passed on this exact head. The PostgreSQL/Qdrant test job completed production Compose smoke checks, migrations, dependency audit, backend byte-compilation, Ruff, the offline retrieval benchmark, and the full test suite. The separate native ARM64 production-image build also passed. No local test run is claimed.
 
-This is the current-status reference for the generation-based document lifecycle. Older checkpoints in `document-processing-attempt-generation-design.md` are historical; verify them against current source before relying on them.
+This document is a current implementation summary followed by a retained engineering history. The current summary at the top is authoritative. Run #672 verifies the implementation and preceding documentation snapshot at `583c1ef`; the later documentation-only deployment-status refresh at `e69d554` is awaiting its own exact-head CI result. Dated checkpoints and CI references in the historical sections describe repository state at those earlier points and must not be mistaken for current branch metadata.
 
- > **2026-12-18 verification update:** PR #28 adds durable generation write intents, deletion tombstones that survive SQL cascades, retryable cleanup jobs, a periodic reconciler, and a real-Qdrant delayed-upsert regression. CI run [#536](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50220667724) passed 706 tests, PostgreSQL migrations, Qdrant readiness, production Compose syntax validation, `pip-audit`, and backend byte-compilation. It tested application code at `30e11fba494da93694d7ca86080f6fffce04081c`; later commits through the current head are documentation-only. The old historical checklist/checkpoints below must not be read as current implementation status.
+## Current implementation summary
 
-## PR #28 implementation under validation
-
-- Each generation-scoped Qdrant upsert now requires a committed SQL write-intent row created while the document lease and staging-generation ownership are current.
-- Qdrant requests use an explicit client timeout. The intent expiry includes a separate grace period; uncertain outcomes remain cleanup blockers until that expiry.
-- Document deletion writes a durable cleanup tombstone containing document/tenant scope, generation IDs, and storage key in the same transaction as SQL document deletion. The tombstone has no FK and is retained after completion.
-- The tombstone blocks later write-intent admission. Cleanup waits for active/uncertain intents, then deletes generation-scoped vectors, verifies zero remaining vectors, removes document-wide legacy vectors and local storage, and retries failures with backoff.
-- Version replacement now commits legacy-vector and superseded-file cleanup jobs together with the new document metadata. Legacy vector cleanup is count-verified; a Qdrant/filesystem outage no longer rolls back a committed replacement or loses its cleanup scope.
-- A periodic in-process reconciler claims due SQL cleanup jobs and discovers retired, failed, and abandoned generations. The cleanup intent itself is durable across process restarts; indexing still uses FastAPI background tasks.
-- Failed-generation cleanup now enqueues durable work rather than performing a one-shot Qdrant delete/count from the repository helper.
-- The real-Qdrant barrier test pauses an upsert before the Qdrant client call, performs logical deletion, releases the write, and verifies that reconciliation removes the late vector.
-
-**Important guarantee boundary:** this is a bounded in-flight protocol based on the configured Qdrant client timeout plus grace period, not a distributed transaction. Its correctness depends on the deployed client/server/network respecting that operational bound. Exact-head integration CI and failure-injection tests must pass before this is treated as complete.
-
+- The API's normal document-processing path uses the generation-aware worker with attempt ownership, expiring leases, generation-scoped SQL chunks and Qdrant point IDs, readiness checks, and SQL-guarded promotion. The previous active generation remains available while a replacement is processing or fails.
+- Durable SQL write intents, deletion tombstones, retryable cleanup jobs, and a startup/periodic reconciler coordinate cleanup of retired, failed, abandoned, or deleted document generations. Cleanup is scoped and idempotent; failures remain retryable.
+- Qdrant cleanup is a bounded protocol based on the configured client request timeout plus a grace period. It is not a distributed transaction and cannot prove safety against an arbitrarily delayed server-side write outside that operational bound.
+- Document indexing dispatch includes in-process FastAPI background tasks; a database-backed polling path can rediscover persisted pending work after process restart, but this is not a separately operated durable queue/worker service.
+- The legacy document processor remains for benchmark/evaluation callsites and has weaker lease and external-write-fencing guarantees than the generation-aware API path. Lease-less legacy PROCESSING rows are intentionally not reclaimed automatically from timestamps.
+- PostgreSQL, Qdrant, and local filesystem storage do not share an atomic transaction. Cleanup is retryable eventual consistency, not cross-store atomic commit.
+- Cleanup observability such as metrics/alerts for queue age, expired intents, retry counts, and reconciler failures is not implemented. This is a known operational limitation, not a blocker for presenting the repository as a portfolio engineering project.
 
 ## Implemented path (source review)
 
@@ -35,7 +29,7 @@ This is the current-status reference for the generation-based document lifecycle
 - Failed candidates can be retired without changing the active pointer.
 - The legacy processor uses an atomic PENDING claim and refuses documents with active-generation pointers, generation history, or attempt/lease metadata. Its guard and regression test are verified by Run #403. Legacy processing still lacks an attempt lease and external-write fence.
 
-## Lifecycle checklist
+## Lifecycle checklist (implementation evidence; older run numbers are historical)
 
 | Area | Status | Evidence / limitation |
 |---|---|---|
@@ -55,7 +49,7 @@ This is the current-status reference for the generation-based document lifecycle
 | Cross-store atomicity | **Unavailable** | PostgreSQL and Qdrant do not share a transaction |
 | Durable work queue | Partial | Cleanup jobs are durable SQL work items; document indexing remains an in-process FastAPI background task |
 
-## Remaining lifecycle limitations and risks
+## Lifecycle limitations and risks (expanded detail)
 
 1. **Bounded, not absolute, external-write fence:** the durable intent prevents cleanup from racing writes within the configured request-timeout-plus-grace window. It cannot mathematically exclude an arbitrarily delayed server-side write beyond that bound. Validate these settings against the deployed Qdrant/network behavior.
 2. **Legacy processor:** it remains present for benchmark/evaluation callsites and does not have the generation worker's lease or external-write fence. Automatic stale recovery intentionally does not reclaim lease-less legacy PROCESSING rows; an administrator must recover a crashed legacy job.
@@ -65,7 +59,7 @@ This is the current-status reference for the generation-based document lifecycle
 
 The real-Qdrant delayed-upsert regression and the PostgreSQL/Qdrant CI suite passed in run #536. This is meaningful integration evidence, not a universal proof of distributed correctness or a production deployment smoke test.
 
-## Next engineering order
+## Historical engineering order (superseded by the current summary above)
 
 - [x] Add durable generation write-intent records and deletion tombstones in PR #28.
 - [x] Add retryable cleanup jobs for document deletion and inactive retired/failed/abandoned generations.

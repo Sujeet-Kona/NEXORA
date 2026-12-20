@@ -107,3 +107,26 @@ def test_overview_rejects_unbounded_or_invalid_pagination(db):
         get_knowledge_base_overview_page(
             db, organization_id=1, offset=0, limit=101
         )
+
+
+def test_overview_intent_classifier_avoids_general_definition_questions():
+    from backend.services.knowledge_base_overview_service import (
+        is_document_inventory_question,
+        is_knowledge_base_overview_question,
+    )
+
+    assert is_knowledge_base_overview_question(
+        "What topics are covered in my knowledge base?"
+    )
+    assert is_knowledge_base_overview_question(
+        "Which documents discuss machine learning?"
+    )
+    assert not is_knowledge_base_overview_question(
+        "What is a knowledge base?"
+    )
+    assert not is_document_inventory_question(
+        "Which documents discuss machine learning?"
+    )
+    assert is_document_inventory_question(
+        "What documents have I uploaded?"
+    )

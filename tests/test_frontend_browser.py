@@ -170,6 +170,9 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             assert page.locator("body").evaluate(
                 "element => getComputedStyle(element).backgroundColor"
             ) == "rgb(245, 248, 253)"
+            assert page.locator("html").evaluate(
+                "element => getComputedStyle(element).getPropertyValue('--muted').trim()"
+            ) == "#52657f"
             assert page.locator("script[src='/static/app.js']").count() == 1
             assert page.locator("#password").evaluate("element => element.minLength") == 1
             page.locator("#auth-switch").click()

@@ -168,3 +168,26 @@ than production data.
 ## Historical metric scope
 
 The previously published live benchmark table was produced using the legacy `DocumentChunk` ingestion and retrieval path. It is retained for historical comparison only and must not be interpreted as a measurement of the current generation-aware production RAG path. The corrected harness has not yet been run against the local model/runtime stack, so no current production-path retrieval metrics are claimed. The corrected `--live` retrieval benchmark now ingests through `process_document_generation`, evaluates active-generation dense and BM25 retrieval, applies the same tenant-scoped query normalization as the RAG service, and runs the full hybrid path with `use_active_generations=True`. The end-to-end answer benchmark also uses active-generation chunks for its ground-truth corpus and calls the production `answer_question` service. Re-run it after reindexing before publishing current production retrieval metrics.
+
+
+## Knowledge-base overview and multi-question coverage
+
+Generation-managed ingestion now stores bounded extractive summaries and
+frequency-based topic terms on each staging generation. The active-generation
+pointer controls visibility. The paginated overview endpoint reports document
+metadata without loading all chunks. Chat inventory questions use SQL metadata;
+corpus/topic questions use active document summaries and document-level source
+citations. Multi-question requests are conservatively decomposed into at most
+four clauses and retrieve each clause through the existing hybrid path.
+
+The current deterministic tests cover summary extraction, tenant-scoped
+pagination, legacy first-chunk fallback, stale-generation visibility,
+document inventory, topic-to-document discovery, and multi-part streaming.
+These tests do not establish semantic topic quality, complete corpus-summary
+coverage, answer completeness, or citation entailment.
+
+**Not yet measured:** held-out overview completeness, topic identification
+accuracy, per-subquestion completeness/refusal accuracy, citation entailment,
+real-provider end-to-end latency, and memory/latency at increasing corpus sizes.
+The existing retrieval overlap benchmarks do not measure these capabilities.
+Do not treat their results as evidence of overview or multi-question quality.

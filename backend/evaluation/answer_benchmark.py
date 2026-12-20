@@ -27,7 +27,7 @@ from uuid import uuid4
 
 from backend.core.config import settings
 from backend.db.database import SessionLocal
-from backend.db.models import Document, User
+from backend.db.models import AuditLog, Document, User
 from backend.evaluation.benchmark import (
     cleanup_live_corpus,
     seed_live_corpus,
@@ -544,6 +544,9 @@ def run() -> None:
                     user_id=user_id,
                 )
             elif user_id is not None:
+                db.query(AuditLog).filter(
+                    AuditLog.actor_user_id == user_id,
+                ).delete(synchronize_session=False)
                 db.query(User).filter(User.id == user_id).delete(
                     synchronize_session=False,
                 )

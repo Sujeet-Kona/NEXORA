@@ -85,7 +85,11 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
         elif path.endswith("/organizations/11/members"):
             route.fulfill(json=[{"user_id": 7, "role": "owner"}])
         elif path.endswith("/organizations/11/documents") and method == "GET":
-            route.fulfill(json=documents)
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(documents),
+            )
         elif path.endswith("/organizations/11/documents/upload") and method == "POST":
             uploaded.append(request.headers.get("content-type", ""))
             documents[:] = [
@@ -178,6 +182,12 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.wait_for_function(
                 "document.querySelector('#context-org')?.textContent === 'Browser Demo'"
             )
+            page.wait_for_function(
+                "() => document.querySelector('#document-list')?.textContent.includes('No documents yet.') "
+                "&& document.querySelector('#toast')?.textContent === 'Workspace created.'"
+            )
+            assert page.locator("#toast").text_content() == "Workspace created."
+            assert not browser_diagnostics
 
             page.get_by_role("button", name="Knowledge library").click()
             page.locator("#file-input").set_input_files(
@@ -260,7 +270,11 @@ def test_parallel_unauthorized_requests_share_one_refresh_rotation(frontend_serv
             if request.headers.get("authorization") == "Bearer browser-access":
                 route.fulfill(status=401, json={"detail": "Expired access token"})
             else:
-                route.fulfill(json=[])
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps([]),
+                )
         elif path == "/organizations/11/members" and method == "GET":
             protected_requests["members"] += 1
             if request.headers.get("authorization") == "Bearer browser-access":
@@ -322,6 +336,282 @@ def test_parallel_unauthorized_requests_share_one_refresh_rotation(frontend_serv
             assert page.locator("#app-shell").is_visible()
             assert refresh_calls[0] == 1
             assert protected_requests == {"documents": 2, "members": 2}
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize(
+    ("case_name", "doc_status", "doc_content_type", "doc_body", "members_override", "expected_error"),
+    [
+        (
+            "html_response",
+            200,
+            "text/html",
+            "<html><body>Proxy error</body></html>",
+            None,
+            "Unexpected server response (text/html).",
+        ),
+        (
+            "empty_json_body",
+            200,
+            "application/json",
+            "",
+            None,
+            "Invalid JSON response from server.",
+        ),
+        (
+            "malformed_json_body",
+            200,
+            "application/json",
+            "{not-valid-json",
+            None,
+            "Invalid JSON response from server.",
+        ),
+        (
+            "invalid_docs_shape",
+            200,
+            "application/json",
+            json.dumps({"items": []}),
+            None,
+            "Unexpected document list response from server.",
+        ),
+        (
+            "invalid_members_shape",
+            200,
+            "application/json",
+            json.dumps([]),
+            {"members": []},
+            "Unexpected member list response from server.",
+        ),
+    ],
+)
+def test_json_endpoints_reject_unexpected_responses_without_corrupting_docs(
+    frontend_server,
+    case_name,
+    doc_status,
+    doc_content_type,
+    doc_body,
+    members_override,
+    expected_error,
+):
+    doc_calls = [0]
+    initial_docs = [
+        {
+            "id": 21,
+            "name": "existing.pdf",
+            "file_size": 128,
+            "page_count": 1,
+            "version": 1,
+            "status": "ready",
+        }
+    ]
+
+    def api_mock(route):
+        request = route.request
+        path = urlsplit(request.url).path.removeprefix("/api/v1").rstrip("/")
+        method = request.method
+
+        if path == "/auth/login" and method == "POST":
+            route.fulfill(
+                json={
+                    "access_token": "browser-access",
+                    "refresh_token": "browser-refresh",
+                }
+            )
+        elif path == "/auth/me":
+            route.fulfill(
+                json={
+                    "id": 7,
+                    "full_name": "Robustness Tester",
+                    "email": "robust@example.com",
+                }
+            )
+        elif path == "/organizations" and method == "GET":
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps([{"id": 11, "name": "Browser Demo"}]),
+            )
+        elif path == "/organizations/11/members" and method == "GET":
+            payload = (
+                members_override
+                if doc_calls[0] > 1 and members_override is not None
+                else [{"user_id": 7, "role": "owner"}]
+            )
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps(payload),
+            )
+        elif path == "/organizations/11/documents" and method == "GET":
+            doc_calls[0] += 1
+            if doc_calls[0] == 1:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(initial_docs),
+                )
+            else:
+                route.fulfill(
+                    status=doc_status,
+                    content_type=doc_content_type,
+                    body=doc_body,
+                )
+        else:
+            route.fulfill(
+                status=404,
+                json={"detail": f"Unexpected API request: {method} {path}"},
+            )
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.route("**/api/v1/**", api_mock)
+        try:
+            page.goto(frontend_server, wait_until="domcontentloaded")
+            page.get_by_label("Email address").fill("robust@example.com")
+            page.get_by_label("Password").fill("StrongPass123!")
+            page.get_by_role("button", name="Continue").click()
+            page.wait_for_function(
+                "() => document.querySelector('#context-org')?.textContent === 'Browser Demo'"
+            )
+            page.get_by_role("button", name="Knowledge library").click()
+            page.get_by_text("existing.pdf", exact=True).wait_for()
+
+            page.locator("#reload-docs").click()
+            page.wait_for_function(
+                "expected => document.querySelector('#toast')?.textContent === expected",
+                arg=expected_error,
+            )
+            assert page.locator("#toast").text_content() == expected_error
+            assert page.locator("#doc-count").text_content() == "1"
+            assert page.get_by_text("existing.pdf", exact=True).count() == 1
+        finally:
+            browser.close()
+
+
+def test_concurrent_upload_and_api_401_share_one_refresh_rotation(frontend_server):
+    refresh_calls = [0]
+    upload_calls = [0]
+    document_calls = [0]
+    expire_access = [False]
+    documents = []
+
+    def api_mock(route):
+        request = route.request
+        path = urlsplit(request.url).path.removeprefix("/api/v1").rstrip("/")
+        method = request.method
+        auth_header = request.headers.get("authorization")
+
+        if path == "/auth/login" and method == "POST":
+            route.fulfill(
+                json={
+                    "access_token": "browser-access",
+                    "refresh_token": "browser-refresh",
+                }
+            )
+        elif path == "/auth/me":
+            route.fulfill(
+                json={
+                    "id": 7,
+                    "full_name": "Upload Refresh Tester",
+                    "email": "upload-refresh@example.com",
+                }
+            )
+        elif path == "/organizations" and method == "GET":
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps([{"id": 11, "name": "Browser Demo"}]),
+            )
+        elif path == "/auth/refresh" and method == "POST":
+            payload = request.post_data_json or {}
+            if payload.get("refresh_token") != "browser-refresh" or refresh_calls[0] >= 1:
+                route.fulfill(status=401, json={"detail": "Invalid refresh token"})
+            else:
+                refresh_calls[0] += 1
+                route.fulfill(
+                    json={
+                        "access_token": "refreshed-access",
+                        "refresh_token": "refreshed-refresh",
+                    }
+                )
+        elif path == "/organizations/11/members" and method == "GET":
+            if expire_access[0] and auth_header == "Bearer browser-access":
+                route.fulfill(status=401, json={"detail": "Expired access token"})
+            else:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps([{"user_id": 7, "role": "owner"}]),
+                )
+        elif path == "/organizations/11/documents" and method == "GET":
+            document_calls[0] += 1
+            if expire_access[0] and auth_header == "Bearer browser-access":
+                route.fulfill(status=401, json={"detail": "Expired access token"})
+            else:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(documents),
+                )
+        elif path == "/organizations/11/documents/upload" and method == "POST":
+            upload_calls[0] += 1
+            if auth_header == "Bearer browser-access":
+                route.fulfill(status=401, json={"detail": "Expired access token"})
+            else:
+                documents[:] = [
+                    {
+                        "id": 22,
+                        "name": "concurrent.pdf",
+                        "file_size": 5,
+                        "page_count": 1,
+                        "version": 1,
+                        "status": "ready",
+                    }
+                ]
+                route.fulfill(
+                    status=201,
+                    content_type="application/json",
+                    body=json.dumps(documents[0]),
+                )
+        else:
+            route.fulfill(
+                status=404,
+                json={"detail": f"Unexpected API request: {method} {path}"},
+            )
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.route("**/api/v1/**", api_mock)
+        try:
+            page.goto(frontend_server, wait_until="domcontentloaded")
+            page.get_by_label("Email address").fill("upload-refresh@example.com")
+            page.get_by_label("Password").fill("StrongPass123!")
+            page.get_by_role("button", name="Continue").click()
+            page.wait_for_function(
+                "() => document.querySelector('#context-org')?.textContent === 'Browser Demo'"
+            )
+            page.get_by_role("button", name="Knowledge library").click()
+            page.get_by_text("No documents yet.", exact=False).wait_for()
+
+            expire_access[0] = True
+            page.evaluate(
+                """() => {
+                    const dt = new DataTransfer();
+                    dt.items.add(new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], 'concurrent.pdf', { type: 'application/pdf' }));
+                    const input = document.getElementById('file-input');
+                    input.files = dt.files;
+                    input.dispatchEvent(new Event('change'));
+                    document.getElementById('reload-docs').click();
+                }"""
+            )
+            page.get_by_text("concurrent.pdf", exact=True).wait_for()
+            assert page.locator("#app-shell").is_visible()
+            assert refresh_calls[0] == 1
+            assert upload_calls[0] == 2
+            assert document_calls[0] >= 3
         finally:
             browser.close()
 

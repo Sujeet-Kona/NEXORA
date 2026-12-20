@@ -36,10 +36,14 @@ in NEXORA today, with where each lives in the code.
   uniform **401**. The throttle (`login_throttle.py`) is thread-safe and in-process, caps tracked
   emails at 10,000, and uses an injectable clock for tests. Consecutive failures
   expire after 15 minutes of inactivity; expired failures and lockouts are pruned
-  before a new address is tracked. At capacity it preserves active tracked state
-  rather than evicting an account, so per-email protection for untracked addresses
-  is still best-effort during sustained address spraying. After
-  `LOGIN_MAX_FAILED_ATTEMPTS` (5) it locks a tracked email for
+  before a new address is tracked. If the map remains full after pruning,
+  a failure for a previously unseen address is rejected with **429** and a
+  `Retry-After` derived from the earliest active record expiry; active account
+  records are never evicted to admit attacker-controlled keys. This is a
+  fail-closed capacity policy, not a distributed rate limiter: each API process
+  has independent state, and sustained address spraying can temporarily cause
+  new-address logins to receive 429 responses until capacity becomes available.
+  After `LOGIN_MAX_FAILED_ATTEMPTS` (5) failures it locks a tracked email for
   `LOGIN_LOCKOUT_SECONDS` (300) and returns **429**.
 
 ## Tokens

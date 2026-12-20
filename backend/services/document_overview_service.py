@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-_WORD = re.compile(r"[a-z][a-z0-9'-]{2,}", re.IGNORECASE)
+_WORD = re.compile(r"[a-z][a-z0-9'-]{1,}", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 _STOPWORDS = frozenset(
     "about above after again against all also among and any are because been "

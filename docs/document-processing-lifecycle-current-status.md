@@ -3,10 +3,10 @@
 **Snapshot updated:** 2026-12-20  
 **Current integration PR:** [#30](https://github.com/Sujeet-Kona/NEXORA/pull/30)  
 **Working branch:** `feat/frontend-production-integration`  
-**Exact branch head at this snapshot:** `980ff6c59095ad6907e0ba7037aab1e84594d4cb`  
+**Last CI-verified implementation head:** `980ff6c59095ad6907e0ba7037aab1e84594d4cb`  
 **Validation:** GitHub Actions run [#670](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50605554491) passed on this exact head. The PostgreSQL/Qdrant test job completed production Compose smoke checks, migrations, dependency audit (no known vulnerabilities), backend byte-compilation, Ruff, the offline retrieval benchmark, and **766 tests passed**. The separate native ARM64 production-image build also passed. No local test run is claimed.
 
-This document is a current implementation summary followed by a retained engineering history. The current summary at the top is authoritative. Dated checkpoints and CI references in the historical sections describe repository state at those earlier points and must not be mistaken for current branch metadata.
+This document is a current implementation summary followed by a retained engineering history. The current summary at the top is authoritative. The CI result above verifies implementation head `980ff6c`; this status-document and README refresh is a documentation-only follow-up commit and awaits its own exact-head CI result. Dated checkpoints and CI references in the historical sections describe repository state at those earlier points and must not be mistaken for current branch metadata.
 
 ## Current implementation summary
 

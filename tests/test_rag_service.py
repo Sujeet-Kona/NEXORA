@@ -316,6 +316,14 @@ def test_multi_question_decomposition_is_conservative_and_bounded():
         "What is A, how does B work, why is C needed, "
         "compare D, and identify E?"
     )) <= 4
+    assert split_multi_question(
+        "What is the annual leave allowance, who is eligible and "
+        "how many days remain after using eight days?"
+    ) == [
+        "What is the annual leave allowance",
+        "who is eligible",
+        "how many days remain after using eight days?",
+    ]
 
 
 def test_multi_question_retrieves_each_part_and_deduplicates_sources():
@@ -340,6 +348,7 @@ def test_multi_question_retrieves_each_part_and_deduplicates_sources():
         retrieve_fn=retrieve,
     )
 
+    assert "What is a transformer" in queries[1]
     assert len(queries) == 3
     assert len(result.sources) == 1
     assert result.sources[0].chunk_id == 101

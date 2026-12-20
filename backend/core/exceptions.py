@@ -86,3 +86,7 @@ class LLMConfigurationError(NexoraError):
 class VectorStoreError(NexoraError):
     """Raised when the vector store backend (Qdrant) fails a
     read/write/delete operation on the underlying network/server."""
+
+
+class RerankingError(NexoraError):
+    """Raised when the retrieval cross-encoder cannot safely rerank candidates."""

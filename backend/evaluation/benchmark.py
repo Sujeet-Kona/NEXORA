@@ -376,9 +376,7 @@ def cleanup_live_corpus(
         .filter(Document.organization_id == organization_id)
         .all()
     )
-    document_ids = set()
     for document in documents:
-        document_ids.add(document.id)
         enqueue_document_cleanup_job(
             db,
             document.id,

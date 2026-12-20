@@ -16,15 +16,23 @@ def _get_embedding_service() -> EmbeddingService:
 
 
 def get_embedding_service() -> EmbeddingService:
+    # Avoid taking a process-wide lock on every retrieval after initialization.
+    if _get_embedding_service.cache_info().currsize:
+        return _get_embedding_service()
+
     # functools.lru_cache protects its dictionary but may execute the wrapped
-    # constructor more than once on simultaneous first calls. Model loading is
-    # expensive, so serialize the cache miss and keep one process-wide model.
+    # constructor more than once on simultaneous first calls. Serialize misses.
     with _embedding_service_lock:
         return _get_embedding_service()
 
 
+def _clear_embedding_service_cache() -> None:
+    with _embedding_service_lock:
+        _get_embedding_service.cache_clear()
+
+
 # Preserve the cache-control hook used by tests and local maintenance scripts.
-get_embedding_service.cache_clear = _get_embedding_service.cache_clear
+get_embedding_service.cache_clear = _clear_embedding_service_cache
 
 
 @lru_cache(maxsize=1)

@@ -188,6 +188,14 @@ def test_overview_supports_legacy_documents_without_generation_metadata(db):
     assert evidence[0].document_name == "legacy-ml.pdf"
     assert "Machine learning" in evidence[0].text
 
+    topic_evidence, topic_metadata = get_knowledge_base_overview_evidence(
+        db,
+        organization_id=organization.id,
+        question="What information is available about machine learning?",
+    )
+    assert topic_metadata["topic_query"] is True
+    assert [source.document_id for source in topic_evidence] == [document.id]
+
 
 def test_overview_scans_multiple_pages_with_bounded_generation_context(db):
     from backend.db.models import (

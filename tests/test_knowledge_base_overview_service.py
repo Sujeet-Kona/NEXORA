@@ -130,3 +130,40 @@ def test_overview_intent_classifier_avoids_general_definition_questions():
     assert is_document_inventory_question(
         "What documents have I uploaded?"
     )
+
+
+def test_overview_supports_legacy_documents_without_generation_metadata(db):
+    from backend.db.models import DocumentChunk, DocumentStatus
+    from backend.services.knowledge_base_overview_service import (
+        get_knowledge_base_overview_evidence,
+    )
+
+    user, organization = _organization(db, "overview-legacy@example.com")
+    document = create_document(
+        db=db,
+        organization_id=organization.id,
+        uploaded_by=user.id,
+        name="legacy-ml.pdf",
+        storage_key="overview/legacy-ml.pdf",
+        content_type="application/pdf",
+    )
+    document.status = DocumentStatus.READY
+    db.add(DocumentChunk(
+        document_id=document.id,
+        organization_id=organization.id,
+        chunk_index=0,
+        page_start=1,
+        page_end=1,
+        text="Machine learning systems learn patterns from data.",
+    ))
+    db.commit()
+
+    evidence, metadata = get_knowledge_base_overview_evidence(
+        db,
+        organization_id=organization.id,
+        question="Which documents discuss machine learning?",
+    )
+
+    assert metadata["matched_documents"] == 1
+    assert evidence[0].document_id == document.id
+    assert evidence[0].document_name == "legacy-ml.pdf"

@@ -257,7 +257,7 @@ def get_knowledge_base_overview_evidence(
 
 
 def is_document_inventory_question(question: str) -> bool:
-    normalized = re.sub(r"\\s+", " ", question.lower()).strip()
+    normalized = re.sub(r"\s+", " ", question.lower()).strip()
     return any(
         signal in normalized
         for signal in (

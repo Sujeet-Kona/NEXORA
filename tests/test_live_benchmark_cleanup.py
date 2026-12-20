@@ -16,9 +16,10 @@ from backend.evaluation import benchmark
 
 
 class EmptyQuery:
-    def __init__(self, model, deleted_models):
+    def __init__(self, model, deleted_models, updated_models):
         self.model = model
         self.deleted_models = deleted_models
+        self.updated_models = updated_models
 
     def join(self, *args, **kwargs):
         return self
@@ -54,7 +55,11 @@ class EmptyDB:
         self.committed = False
 
     def query(self, model):
-        return EmptyQuery(model, self.deleted_models)
+        return EmptyQuery(
+            model,
+            self.deleted_models,
+            self.updated_models,
+        )
 
     def expire_all(self):
         return None

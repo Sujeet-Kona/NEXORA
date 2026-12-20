@@ -157,6 +157,23 @@ class ActiveGenerationLexicalRetriever:
         if not chunks:
             return []
 
+        allowed_document_ids = (
+            set(document_ids)
+            if document_ids is not None
+            else None
+        )
+        chunks = [
+            chunk
+            for chunk in chunks
+            if chunk.organization_id == organization_id
+            and (
+                allowed_document_ids is None
+                or chunk.document_id in allowed_document_ids
+            )
+        ]
+        if not chunks:
+            return []
+
         # The index key includes the exact tenant-scoped active generation
         # and chunk IDs. A promoted generation therefore cannot reuse stale
         # BM25 data from the previous active snapshot.

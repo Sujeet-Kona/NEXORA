@@ -40,7 +40,16 @@ def test_answer_benchmark_uses_active_generation_chunks(monkeypatch):
     monkeypatch.setattr(answer_benchmark, "EmbeddingService", lambda: object())
     monkeypatch.setattr(answer_benchmark, "QdrantRepository", lambda: object())
     monkeypatch.setattr(answer_benchmark, "LocalStorage", lambda path: object())
-    monkeypatch.setattr(answer_benchmark, "OllamaLLMClient", lambda: object())
+    monkeypatch.setattr(
+        answer_benchmark,
+        "OllamaLLMClient",
+        lambda: SimpleNamespace(
+            model="test-model",
+            num_predict=128,
+            think=False,
+            timeout=30,
+        ),
+    )
     monkeypatch.setattr(
         answer_benchmark,
         "create_user",

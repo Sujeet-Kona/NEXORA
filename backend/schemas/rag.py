@@ -43,3 +43,27 @@ class RAGQueryResponse(BaseModel):
     sources: list[RAGSourceResponse]
     timing: RAGTimingResponse
     usage: RAGUsageResponse | None
+
+
+
+class KnowledgeBaseDocumentOverview(BaseModel):
+    document_id: int
+    name: str
+    status: str
+    page_count: int | None
+    word_count: int | None
+    character_count: int | None
+    summary: str | None
+    topics: list[str]
+
+
+class KnowledgeBaseOverviewResponse(BaseModel):
+    total_documents: int
+    ready_documents: int
+    processing_documents: int
+    failed_documents: int
+    pending_documents: int
+    offset: int
+    limit: int
+    has_more: bool
+    documents: list[KnowledgeBaseDocumentOverview]

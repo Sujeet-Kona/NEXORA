@@ -7,7 +7,10 @@ from backend.repositories.document_repository import (
     get_document_names,
 )
 from backend.repositories.qdrant_repository import QdrantRepository
-from backend.services.bm25_service import BM25Index, get_bm25_index
+from backend.services.bm25_service import (
+    get_active_generation_bm25_index,
+    get_bm25_index,
+)
 from backend.repositories.document_generation_repository import get_active_generation_chunks
 from backend.services.embedding_service import EmbeddingService
 from backend.services.retrieval_service import (
@@ -137,23 +140,48 @@ class ActiveGenerationLexicalRetriever:
         organization_id: int,
         query: str,
         document_ids: list[int] | None = None,
+        active_chunks: list | None = None,
     ) -> list[RetrievedChunk]:
         if not query.strip():
             raise ValueError("Query cannot be empty")
         if self.limit <= 0:
             raise ValueError("Limit must be greater than zero")
 
-        chunks = get_active_generation_chunks(
-            db=db,
-            organization_id=organization_id,
-            document_ids=document_ids,
-        )
+        chunks = active_chunks
+        if chunks is None:
+            chunks = get_active_generation_chunks(
+                db=db,
+                organization_id=organization_id,
+                document_ids=document_ids,
+            )
         if not chunks:
             return []
 
-        # Avoid a process-local cache here: active generations can change
-        # after promotion, and this index must reflect the SQL active set.
-        results = BM25Index(chunks).search(
+        allowed_document_ids = (
+            set(document_ids)
+            if document_ids is not None
+            else None
+        )
+        chunks = [
+            chunk
+            for chunk in chunks
+            if chunk.organization_id == organization_id
+            and (
+                allowed_document_ids is None
+                or chunk.document_id in allowed_document_ids
+            )
+        ]
+        if not chunks:
+            return []
+
+        # The index key includes the exact tenant-scoped active generation
+        # and chunk IDs. A promoted generation therefore cannot reuse stale
+        # BM25 data from the previous active snapshot.
+        index = get_active_generation_bm25_index(
+            organization_id,
+            chunks,
+        )
+        results = index.search(
             query=query,
             limit=self.limit,
             document_ids=document_ids,
@@ -209,6 +237,7 @@ class ActiveGenerationDenseRetriever:
         organization_id: int,
         query: str,
         document_ids: list[int] | None = None,
+        active_chunks: list | None = None,
     ) -> list[RetrievedChunk]:
         return retrieve_active_generation_chunks(
             db=db,
@@ -218,4 +247,5 @@ class ActiveGenerationDenseRetriever:
             qdrant_repository=self.qdrant_repository,
             limit=self.limit,
             document_ids=document_ids,
+            active_chunks=active_chunks,
         )

@@ -2,13 +2,16 @@ from dataclasses import dataclass, replace
 import logging
 import math
 import time
+from threading import Lock
 
 from sentence_transformers import CrossEncoder
 from sqlalchemy.orm import Session
 
 from backend.core.config import settings
 from backend.core.logging import LOGGER_NAME
+from backend.core.exceptions import RerankingError
 from backend.repositories.qdrant_repository import QdrantRepository
+from backend.repositories.document_generation_repository import get_active_generation_chunks
 from backend.services.embedding_service import EmbeddingService
 from backend.services.retrieval_service import RetrievedChunk
 from backend.services.retrievers import (
@@ -43,6 +46,7 @@ class Reranker:
         model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2",
     ):
         self.model = CrossEncoder(model_name)
+        self._predict_lock = Lock()
 
     def rerank(
         self,
@@ -57,7 +61,11 @@ class Reranker:
             for chunk in chunks
         ]
 
-        scores = self.model.predict(pairs)
+        with self._predict_lock:
+            scores = self.model.predict(pairs)
+
+        if len(scores) != len(chunks):
+            raise RuntimeError("Cross-encoder returned an invalid score count")
 
         ranked = sorted(
             zip(chunks, scores),
@@ -70,6 +78,8 @@ class Reranker:
 
         for chunk, logit in ranked:
             raw_logit = float(logit)
+            if not math.isfinite(raw_logit):
+                raise RuntimeError("Cross-encoder returned a non-finite score")
             relevance = _sigmoid(raw_logit)
             kept = relevance >= min_relevance
 
@@ -105,13 +115,16 @@ class Reranker:
 
 
 _reranker: Reranker | None = None
+_reranker_lock = Lock()
 
 
 def get_reranker() -> Reranker:
     global _reranker
 
     if _reranker is None:
-        _reranker = Reranker()
+        with _reranker_lock:
+            if _reranker is None:
+                _reranker = Reranker()
 
     return _reranker
 
@@ -177,6 +190,9 @@ def hybrid_retrieve_chunks(
     if not query.strip():
         raise ValueError("Query cannot be empty")
 
+    use_default_active_generation_retrievers = (
+        retrievers is None and use_active_generations
+    )
     if retrievers is None:
         if use_active_generations:
             retrievers = [
@@ -237,15 +253,34 @@ def hybrid_retrieve_chunks(
         rerank_limit = final_limit
 
     started_at = time.perf_counter()
-    rankings = [
-        retriever.retrieve(
+    active_generation_chunks = None
+    if use_default_active_generation_retrievers:
+        # Both default active-generation retrievers must use the same SQL
+        # snapshot. This avoids two full chunk reads and prevents dense and
+        # lexical results from mixing generations during concurrent promotion.
+        active_generation_chunks = get_active_generation_chunks(
             db=db,
             organization_id=organization_id,
-            query=query,
             document_ids=document_ids,
         )
-        for retriever in retrievers
-    ]
+
+    rankings = []
+    for retriever in retrievers:
+        retrieve_kwargs = {
+            "db": db,
+            "organization_id": organization_id,
+            "query": query,
+            "document_ids": document_ids,
+        }
+        if (
+            active_generation_chunks is not None
+            and isinstance(
+                retriever,
+                (ActiveGenerationDenseRetriever, ActiveGenerationLexicalRetriever),
+            )
+        ):
+            retrieve_kwargs["active_chunks"] = active_generation_chunks
+        rankings.append(retriever.retrieve(**retrieve_kwargs))
     retriever_counts = [
         f"{type(retriever).__name__}:{len(ranking)}"
         for retriever, ranking in zip(retrievers, rankings)
@@ -268,10 +303,19 @@ def hybrid_retrieve_chunks(
         )
         return []
 
-    reranked = get_reranker().rerank(
-        query=query,
-        chunks=candidates,
-    )
+    try:
+        reranked = get_reranker().rerank(
+            query=query,
+            chunks=candidates,
+        )
+    except Exception as exc:
+        logger.error(
+            "Cross-encoder reranking failed",
+            extra={"error_type": type(exc).__name__},
+        )
+        raise RerankingError(
+            "Retrieval reranking temporarily unavailable"
+        ) from exc
     results = reranked[:final_limit]
 
     # Never log the raw query, passage text, or tenant identifiers here.

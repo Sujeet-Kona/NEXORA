@@ -33,12 +33,17 @@ in NEXORA today, with where each lives in the code.
   constant-time guarantee for the full request, whose database, scheduling, and
   network timings can still vary.
 - Failed login → throttle records a failure, `login.failure` audit event, and a
-  uniform **401**. The throttle (`login_throttle.py`) is thread-safe, in-process,
-  caps tracked emails at 10,000, and uses an injectable clock for tests. At
-  capacity it preserves existing tracked state and does not add new distinct
-  addresses until expired lockouts can be pruned; per-email protection for
-  untracked addresses is therefore best-effort during address spraying. After
-  `LOGIN_MAX_FAILED_ATTEMPTS` (5) it locks a tracked email for
+  uniform **401**. The throttle (`login_throttle.py`) is thread-safe and in-process, caps tracked
+  emails at 10,000, and uses an injectable clock for tests. Consecutive failures
+  expire after 15 minutes of inactivity; expired failures and lockouts are pruned
+  before a new address is tracked. If the map remains full after pruning,
+  a failure for a previously unseen address is rejected with **429** and a
+  `Retry-After` derived from the earliest active record expiry; active account
+  records are never evicted to admit attacker-controlled keys. This is a
+  fail-closed capacity policy, not a distributed rate limiter: each API process
+  has independent state, and sustained address spraying can temporarily cause
+  new-address logins to receive 429 responses until capacity becomes available.
+  After `LOGIN_MAX_FAILED_ATTEMPTS` (5) failures it locks a tracked email for
   `LOGIN_LOCKOUT_SECONDS` (300) and returns **429**.
 
 ## Tokens
@@ -165,5 +170,5 @@ inline/from a CDN; the other defensive response headers still apply.
   replica independently (an attacker spreading attempts across replicas gets a
   higher combined budget). A shared store (e.g. Redis) would be needed for a
   global limit — deliberately out of scope for the modular monolith.
-- Upload and RAG request throttles plus the OpenRouter daily guard are also implemented, but they are bounded and process-local. They are suitable only for the documented single-worker demo; multiple workers/replicas require a shared rate-limit store. These are not global per-IP limits.
+- Upload and RAG request throttles plus the OpenRouter daily guard are also implemented, but they are bounded and process-local. The sliding-window limiter preserves active keys when its table is full and rejects new keys until expired entries free capacity; it does not evict active users to admit attacker-supplied keys. These controls are suitable only for the documented single-worker demo; multiple workers/replicas require a shared rate-limit store. They are not global per-IP limits.
 - CI runs `pip-audit -r requirements-dev.txt`, covering the production requirements plus the resolved test dependency graph. This does not audit OS packages in the container image or cover every deployment risk, and it is not a complete security assessment.

@@ -17,6 +17,7 @@ from backend.core.exceptions import (
     OrganizationMembershipAlreadyExistsError,
     OrganizationMembershipRequiredError,
     OrganizationNotFoundError,
+    RerankingError,
     TooManyLoginAttemptsError,
     UserAlreadyExistsError,
     UserNotFoundError,
@@ -144,6 +145,24 @@ async def vector_store_error_handler(
     )
 
 
+async def reranking_error_handler(
+    request: Request,
+    exc: RerankingError,
+) -> JSONResponse:
+    logger.warning(
+        "Retrieval reranker request failed",
+        extra={
+            "method": request.method,
+            "path": request.url.path,
+            "reason": str(exc),
+        },
+    )
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Retrieval reranking temporarily unavailable"},
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     for exc_class, status_code in SIMPLE_EXCEPTION_STATUS.items():
         app.add_exception_handler(
@@ -174,4 +193,9 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         VectorStoreError,
         vector_store_error_handler,
+    )
+
+    app.add_exception_handler(
+        RerankingError,
+        reranking_error_handler,
     )

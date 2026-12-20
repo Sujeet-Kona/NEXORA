@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import re
 import time
 from typing import Callable, Iterator
 
@@ -19,6 +20,69 @@ from backend.services.hybrid_retrieval_service import hybrid_retrieve_chunks
 from backend.repositories.document_generation_repository import get_legacy_document_ids
 from backend.services.llm.base import LLMClient, LLMUsage
 from backend.services.retrieval_service import RetrievedChunk
+from backend.services.query_normalization_service import normalize_query_for_tenant
+
+
+_MULTI_PART_CLAUSE = re.compile(
+    r",\s*(?=(?:and\s+)?(?:what|how|why|who|which|when|where|"
+    r"compare|explain|identify|list|summari[sz]e|describe|calculate)\b)",
+    re.IGNORECASE,
+)
+
+
+def split_multi_question(question: str, *, max_parts: int = 4) -> list[str]:
+    """Conservatively split explicit question clauses, never arbitrary prose."""
+    normalized = question.strip()
+    if not normalized:
+        return []
+    if max_parts < 2:
+        raise ValueError("max_parts must be at least two")
+    parts = re.split(
+        r"\?\s*(?=(?:what|how|why|who|which|when|where|can|could|does|do|is|are|will|would)\b)",
+        normalized,
+        flags=re.IGNORECASE,
+    )
+    if len(parts) == 1:
+        parts = _MULTI_PART_CLAUSE.split(normalized)
+    parts = [
+        re.sub(r"^and\\s+", "", part.strip(" ,;"), flags=re.IGNORECASE)
+        for part in parts if part.strip(" ,;")
+    ]
+    if len(parts) <= 1:
+        return [normalized]
+    if len(parts) > max_parts:
+        parts = [*parts[:max_parts - 1], "; ".join(parts[max_parts - 1:])]
+    return parts
+
+
+def _retrieve_question_parts(
+    *, db, organization_id, question, embedding_service,
+    qdrant_repository, retrieval_limit, document_ids, retrieve_fn,
+):
+    parts = split_multi_question(question)
+    merged = {}
+    for part in parts:
+        retrieval_question = part
+        if retrieve_fn is None and db is not None:
+            retrieval_question = normalize_query_for_tenant(
+                db=db, organization_id=organization_id,
+                query=part, document_ids=document_ids,
+            )
+        retrieved = _retrieve_chunks(
+            db=db, organization_id=organization_id, query=retrieval_question,
+            embedding_service=embedding_service,
+            qdrant_repository=qdrant_repository, limit=retrieval_limit,
+            document_ids=document_ids, retrieve_fn=retrieve_fn,
+        )
+        for chunk in retrieved:
+            identity = (chunk.organization_id, chunk.document_id,
+                        chunk.chunk_id, chunk.generation_id)
+            current = merged.get(identity)
+            if current is None or chunk.score > current.score:
+                merged[identity] = chunk
+    return parts, sorted(
+        merged.values(), key=lambda chunk: chunk.score, reverse=True
+    )[:min(20, retrieval_limit * len(parts))]
 
 def _retrieve_chunks(
     *,
@@ -104,16 +168,25 @@ def answer_question(*, db: Session, organization_id: int, question: str, embeddi
         raise ValueError("Question cannot be empty")
 
     start = time.perf_counter()
-    normalized_question = question.strip()
     retrieval_start = time.perf_counter()
-    chunks = _retrieve_chunks(db=db, organization_id=organization_id, query=normalized_question, embedding_service=embedding_service, qdrant_repository=qdrant_repository, limit=retrieval_limit, document_ids=document_ids, retrieve_fn=retrieve_fn)
+    original_question = question.strip()
+    parts, chunks = _retrieve_question_parts(
+        db=db, organization_id=organization_id, question=original_question,
+        embedding_service=embedding_service, qdrant_repository=qdrant_repository,
+        retrieval_limit=retrieval_limit, document_ids=document_ids,
+        retrieve_fn=retrieve_fn,
+    )
     retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
 
     if usable_chunks(chunks) and before_generation is not None:
         before_generation()
 
     generation_start = time.perf_counter()
-    generated = generate_answer(question=normalized_question, chunks=chunks, llm_client=llm_client)
+    generation_question = original_question
+    if len(parts) > 1:
+        generation_question += "\n\nAnswer each distinct request separately and identify unsupported parts:\n"
+        generation_question += "\n".join(f"- {part}" for part in parts)
+    generated = generate_answer(question=generation_question, chunks=chunks, llm_client=llm_client)
     generation_ms = (time.perf_counter() - generation_start) * 1000
     total_ms = (time.perf_counter() - start) * 1000
 
@@ -126,7 +199,13 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
 
     start = time.perf_counter()
     retrieval_start = time.perf_counter()
-    chunks = _retrieve_chunks(db=db, organization_id=organization_id, query=question.strip(), embedding_service=embedding_service, qdrant_repository=qdrant_repository, limit=retrieval_limit, document_ids=document_ids, retrieve_fn=retrieve_fn)
+    original_question = question.strip()
+    parts, chunks = _retrieve_question_parts(
+        db=db, organization_id=organization_id, question=original_question,
+        embedding_service=embedding_service, qdrant_repository=qdrant_repository,
+        retrieval_limit=retrieval_limit, document_ids=document_ids,
+        retrieve_fn=retrieve_fn,
+    )
     retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
 
     # Run quota checks before constructing StreamingResponse so a limit error
@@ -134,7 +213,19 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
     if usable_chunks(chunks) and before_generation is not None:
         before_generation()
 
-    return _stream_events(question=question, chunks=chunks, llm_client=llm_client, start=start, retrieval_ms=retrieval_ms)
+    return _stream_events(
+        question=(
+            original_question if len(parts) == 1 else
+            original_question
+            + "\n\nAnswer each distinct request separately and identify unsupported parts:\n"
+            + "\n".join(f"- {part}" for part in parts)
+        ),
+        chunks=chunks,
+        llm_client=llm_client,
+        start=start,
+        retrieval_ms=retrieval_ms,
+    )
+
 
 
 def _stream_events(*, question: str, chunks: list[RetrievedChunk], llm_client: LLMClient, start: float, retrieval_ms: float) -> Iterator[dict]:

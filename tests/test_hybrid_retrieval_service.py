@@ -1,4 +1,8 @@
-﻿from unittest.mock import Mock
+﻿from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Lock
+from time import sleep
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -21,7 +25,10 @@ from backend.services.organization_service import (
     create_organization_service,
 )
 from backend.services.retrieval_service import RetrievedChunk
-from backend.services.retrievers import LexicalRetriever
+from backend.services.retrievers import (
+    ActiveGenerationLexicalRetriever,
+    LexicalRetriever,
+)
 
 
 def make_chunk(
@@ -361,6 +368,7 @@ class FakeCrossEncoder:
 def make_reranker(logits):
     reranker = Reranker.__new__(Reranker)
     reranker.model = FakeCrossEncoder(logits)
+    reranker._predict_lock = Lock()
     return reranker
 
 
@@ -563,6 +571,10 @@ def test_hybrid_defaults_to_active_generation_retrievers_when_enabled(
         "backend.services.hybrid_retrieval_service.ActiveGenerationLexicalRetriever",
         StubActiveLexical,
     )
+    monkeypatch.setattr(
+        "backend.services.hybrid_retrieval_service.get_active_generation_chunks",
+        lambda **kwargs: [],
+    )
 
     results = hybrid_retrieve_chunks(
         db=None,
@@ -642,3 +654,181 @@ def test_hybrid_retrieval_logs_stage_counts_without_query_or_passage_text(
     assert "private query phrase" not in caplog.text
     assert "private source passage" not in caplog.text
     assert "9876" not in caplog.text
+
+
+def test_default_active_retrievers_share_one_generation_snapshot(monkeypatch):
+    import backend.services.hybrid_retrieval_service as service
+    from backend.services.retrievers import (
+        ActiveGenerationDenseRetriever,
+        ActiveGenerationLexicalRetriever,
+    )
+
+    snapshot = [object()]
+    snapshot_calls = []
+    received_snapshots = []
+
+    def get_snapshot(**kwargs):
+        snapshot_calls.append(kwargs)
+        return snapshot
+
+    def dense_retrieve(self, **kwargs):
+        received_snapshots.append(kwargs["active_chunks"])
+        return [make_chunk(1, "dense result")]
+
+    def lexical_retrieve(self, **kwargs):
+        received_snapshots.append(kwargs["active_chunks"])
+        return [make_chunk(2, "lexical result")]
+
+    class StubReranker:
+        def rerank(self, query, chunks):
+            return chunks
+
+    monkeypatch.setattr(service, "get_active_generation_chunks", get_snapshot)
+    monkeypatch.setattr(ActiveGenerationDenseRetriever, "retrieve", dense_retrieve)
+    monkeypatch.setattr(ActiveGenerationLexicalRetriever, "retrieve", lexical_retrieve)
+    monkeypatch.setattr(service, "get_reranker", lambda: StubReranker())
+
+    results = service.hybrid_retrieve_chunks(
+        db=object(),
+        organization_id=17,
+        query="annual leave",
+        embedding_service=object(),
+        qdrant_repository=object(),
+        use_active_generations=True,
+    )
+
+    assert len(snapshot_calls) == 1
+    assert snapshot_calls[0]["organization_id"] == 17
+    assert received_snapshots == [snapshot, snapshot]
+    assert len(results) == 2
+
+
+def test_reranker_initialization_is_singleton_under_concurrency(monkeypatch):
+    import backend.services.hybrid_retrieval_service as service
+
+    initialized = []
+    initialized_lock = Lock()
+    start = Barrier(8)
+
+    class StubReranker:
+        def __init__(self):
+            sleep(0.02)
+            with initialized_lock:
+                initialized.append(self)
+
+    monkeypatch.setattr(service, "_reranker", None)
+    monkeypatch.setattr(service, "Reranker", StubReranker)
+
+    def get_instance():
+        start.wait()
+        return service.get_reranker()
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        instances = list(executor.map(lambda _: get_instance(), range(8)))
+
+    assert len(initialized) == 1
+    assert all(instance is instances[0] for instance in instances)
+
+
+
+def test_active_generation_lexical_retriever_uses_detached_cached_chunks(
+    monkeypatch,
+):
+    from backend.services import retrievers
+
+    chunks = [
+        SimpleNamespace(
+            id=301,
+            document_id=30,
+            organization_id=2,
+            chunk_index=0,
+            text="annual leave policy provides paid vacation",
+            page_start=1,
+            page_end=2,
+            generation_id="generation-30",
+        ),
+        SimpleNamespace(
+            id=302,
+            document_id=31,
+            organization_id=3,
+            chunk_index=0,
+            text="annual leave salary policy",
+            page_start=1,
+            page_end=1,
+            generation_id="foreign-generation",
+        ),
+    ]
+    monkeypatch.setattr(
+        retrievers,
+        "get_document_names",
+        lambda **kwargs: {30: "policy.pdf"},
+    )
+    bm25_service.invalidate_bm25_index(2)
+
+    try:
+        results = ActiveGenerationLexicalRetriever(limit=3).retrieve(
+            db=object(),
+            organization_id=2,
+            query="annual leave",
+            active_chunks=chunks,
+        )
+
+        assert len(results) == 1
+        assert results[0].chunk_id == 301
+        assert results[0].generation_id == "generation-30"
+        assert results[0].document_name == "policy.pdf"
+    finally:
+        bm25_service.invalidate_bm25_index(2)
+
+
+
+def test_hybrid_retrieval_surfaces_safe_error_when_reranker_fails(monkeypatch):
+    from backend.core.exceptions import RerankingError
+    from backend.services import hybrid_retrieval_service
+
+    class FakeRetriever:
+        def retrieve(self, **kwargs):
+            return [make_chunk(1, "annual leave policy")]
+
+    def fail_reranker():
+        raise RuntimeError("private model path or provider detail")
+
+    monkeypatch.setattr(
+        hybrid_retrieval_service,
+        "get_reranker",
+        fail_reranker,
+    )
+
+    with pytest.raises(RerankingError) as exc_info:
+        hybrid_retrieval_service.hybrid_retrieve_chunks(
+            db=object(),
+            organization_id=2,
+            query="annual leave",
+            embedding_service=None,
+            qdrant_repository=None,
+            retrievers=[FakeRetriever()],
+            rerank_limit=1,
+            final_limit=1,
+        )
+
+    assert str(exc_info.value) == "Retrieval reranking temporarily unavailable"
+    assert "private model path" not in str(exc_info.value)
+
+
+
+@pytest.mark.parametrize(
+    "scores",
+    [
+        [float("nan")],
+        [float("inf")],
+        [],
+    ],
+)
+def test_reranker_rejects_invalid_score_outputs(scores):
+    reranker = make_reranker(scores)
+
+    with pytest.raises(RuntimeError):
+        reranker.rerank(
+            query="annual leave",
+            chunks=[make_chunk(1, "annual leave policy")],
+        )

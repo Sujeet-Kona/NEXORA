@@ -1,7 +1,7 @@
 import json
 from typing import Iterable, Iterator
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -10,10 +10,11 @@ from backend.dependencies.database import get_db
 from backend.dependencies.organization_authorization import CurrentOrganizationMember
 from backend.services.providers import get_embedding_service, get_llm_client, get_qdrant_repository
 from backend.repositories.qdrant_repository import QdrantRepository
-from backend.schemas.rag import RAGQueryRequest, RAGQueryResponse, RAGSourceResponse, RAGTimingResponse, RAGUsageResponse
+from backend.schemas.rag import KnowledgeBaseOverviewResponse, RAGQueryRequest, RAGQueryResponse, RAGSourceResponse, RAGTimingResponse, RAGUsageResponse
 from backend.services.embedding_service import EmbeddingService
 from backend.services.llm.base import LLMClient
 from backend.services.rag_service import answer_question, stream_answer_question
+from backend.services.knowledge_base_overview_service import get_knowledge_base_overview_page
 from backend.services.retrieval_service import RetrievedChunk
 from backend.services.request_throttle import (
     enforce_rate_limit,
@@ -22,6 +23,25 @@ from backend.services.request_throttle import (
 )
 
 router = APIRouter(prefix="/organizations", tags=["rag"])
+
+
+@router.get(
+    "/{organization_id}/knowledge-base/overview",
+    response_model=KnowledgeBaseOverviewResponse,
+)
+def knowledge_base_overview(
+    organization_id: int,
+    _member: CurrentOrganizationMember,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    return get_knowledge_base_overview_page(
+        db,
+        organization_id=organization_id,
+        offset=offset,
+        limit=limit,
+    )
 
 
 def _enforce_openrouter_free_quota() -> None:

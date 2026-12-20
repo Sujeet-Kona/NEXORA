@@ -138,7 +138,7 @@ Security controls include short-lived JWT access tokens, refresh-token rotation 
 
 The live benchmark seeds an isolated benchmark organization, runs the normal ingestion/indexing path, evaluates labeled questions, and removes the temporary benchmark data.
 
-**Last measured baseline (before the repeated-passage preservation fix):** 16 documents · 220 chunks · 60 labeled retrieval questions. Re-run after reindexing before treating the chunk count or metrics as current.
+**Historical legacy-path baseline (not a current production-pipeline measurement):** 16 documents · 220 chunks · 60 labeled retrieval questions. These figures predate the generation-aware benchmark correction and repeated-passage preservation fix. The corrected `--live` command now uses generation-managed ingestion, active-generation dense/BM25 retrieval, and tenant-scoped query normalization; no fresh production-path metrics have been run yet.
 
 | Configuration | Recall@1 | Recall@5 | Recall@10 | Precision@10 | MRR |
 |---|---:|---:|---:|---:|---:|
@@ -154,10 +154,10 @@ The live benchmark seeds an isolated benchmark organization, runs the normal ing
 - Hybrid RRF achieved **93.33% Recall@5** and **100.00% Recall@10**.
 - The reranker did **not** improve the reported aggregate benchmark: MRR was 0.7481 for RRF and 0.7440 after reranking.
 - Recall and precision are retrieval metrics, not answer accuracy.
-- These measurements predate the 2026-12-19 repeated-passage preservation correction. That correction can change chunk counts when the source corpus contains repeated passages; re-run the live benchmark after reindexing before presenting these figures as current.
+- These measurements were produced by the legacy `DocumentChunk` path, not the current generation-aware production retrieval path. They are retained for historical comparison only; run the corrected live benchmark after reindexing before presenting current metrics.
 - Results describe this small, controlled corpus only.
 
-The completed run verified cleanup of all temporary benchmark entities:
+The historical legacy-path run verified cleanup of these temporary benchmark entities:
 
 ~~~text
 leftover documents      = 0
@@ -192,6 +192,9 @@ The inference provider is deployment-configured. When OpenRouter or another exte
 ## Repository guide
 
 - [Architecture](docs/architecture.md) — components, request paths, ingestion and query flows.
+- [Engineering delivery status](docs/engineering-delivery-status.md) — current implementation checklist, verification evidence, and open risks.
+- [Deployment readiness](docs/deployment-readiness.md) — CI evidence and external deployment limitations.
+- [Security](docs/security.md) — authentication, tenant isolation, rate limiting, and known boundaries.
 - [Evaluation](docs/evaluation.md) — benchmark protocol, metrics, results, and limitations.
 - [Document processing lifecycle status](docs/document-processing-lifecycle-current-status.md) — implemented generation path, cleanup/deletion risks, and remaining correctness checklist.
 - backend/api/ — HTTP endpoints and SSE entry points.
@@ -206,4 +209,5 @@ The inference provider is deployment-configured. When OpenRouter or another exte
 - Retrieval benchmark results do not establish answer correctness or production performance.
 - The reranker has not shown an aggregate improvement in the reported benchmark.
 - The application is not represented as a deployed, managed production SaaS service.
-- Generation-scoped abandoned-artifact reconciliation and document-deletion cleanup are implemented with durable SQL cleanup jobs, tombstones, and a retrying reconciler. This is bounded eventual consistency across PostgreSQL, Qdrant, and local storage—not a distributed transaction. Document indexing itself still uses in-process FastAPI background tasks, and the legacy benchmark processor retains weaker lease/write-fencing guarantees.
+- Generation-scoped abandoned-artifact reconciliation and document-deletion cleanup are implemented with durable SQL cleanup jobs, tombstones, and a retrying reconciler. This is bounded eventual consistency across PostgreSQL, Qdrant, and local storage—not a distributed transaction. Document indexing itself still uses in-process FastAPI background tasks; the legacy processing path remains for compatibility with older documents and has weaker lease/write-fencing guarantees than generation-managed processing.
+

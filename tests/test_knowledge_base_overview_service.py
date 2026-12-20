@@ -1,0 +1,109 @@
+from backend.db.models import (
+    DocumentProcessingGeneration,
+    DocumentStatus,
+)
+from backend.repositories.document_repository import create_document
+from backend.services.knowledge_base_overview_service import (
+    get_knowledge_base_overview_page,
+)
+from tests.document_processing_service_cases import (
+    create_organization_service,
+    create_user,
+)
+
+
+def _organization(db, email):
+    user = create_user(db, email, "Overview Test")
+    organization = create_organization_service(
+        db=db,
+        name=f"Overview Org {email}",
+        user_id=user.id,
+    )
+    return user, organization
+
+
+def test_overview_is_paginated_and_reads_only_active_generation_metadata(db):
+    user, organization = _organization(db, "overview-page@example.com")
+    documents = []
+    for index in range(3):
+        document = create_document(
+            db=db,
+            organization_id=organization.id,
+            uploaded_by=user.id,
+            name=f"document-{index}.pdf",
+            storage_key=f"overview/{index}.pdf",
+            content_type="application/pdf",
+        )
+        documents.append(document)
+
+    for index, document in enumerate(documents):
+        document.status = DocumentStatus.READY
+        document.active_generation_id = f"generation-{index}"
+        db.add(
+            DocumentProcessingGeneration(
+                id=f"generation-{index}",
+                document_id=document.id,
+                organization_id=organization.id,
+                attempt_id=f"attempt-{index}",
+                status="active",
+                summary=f"Summary {index}",
+                topics=["topic", str(index)],
+            )
+        )
+    db.commit()
+
+    first = get_knowledge_base_overview_page(
+        db, organization_id=organization.id, offset=0, limit=2
+    )
+    second = get_knowledge_base_overview_page(
+        db, organization_id=organization.id, offset=2, limit=2
+    )
+
+    assert first["total_documents"] == 3
+    assert first["ready_documents"] == 3
+    assert len(first["documents"]) == 2
+    assert first["has_more"] is True
+    assert second["has_more"] is False
+    assert second["documents"][0]["summary"] == "Summary 2"
+
+
+def test_overview_never_exposes_another_organizations_documents(db):
+    user_a, organization_a = _organization(db, "overview-a@example.com")
+    user_b, organization_b = _organization(db, "overview-b@example.com")
+    create_document(
+        db=db,
+        organization_id=organization_a.id,
+        uploaded_by=user_a.id,
+        name="tenant-a.pdf",
+        storage_key="overview/a.pdf",
+        content_type="application/pdf",
+    )
+    create_document(
+        db=db,
+        organization_id=organization_b.id,
+        uploaded_by=user_b.id,
+        name="tenant-b.pdf",
+        storage_key="overview/b.pdf",
+        content_type="application/pdf",
+    )
+    db.commit()
+
+    result = get_knowledge_base_overview_page(
+        db, organization_id=organization_a.id
+    )
+
+    assert result["total_documents"] == 1
+    assert [item["name"] for item in result["documents"]] == ["tenant-a.pdf"]
+
+
+def test_overview_rejects_unbounded_or_invalid_pagination(db):
+    import pytest
+
+    with pytest.raises(ValueError, match="Invalid overview pagination"):
+        get_knowledge_base_overview_page(
+            db, organization_id=1, offset=-1, limit=50
+        )
+    with pytest.raises(ValueError, match="Invalid overview pagination"):
+        get_knowledge_base_overview_page(
+            db, organization_id=1, offset=0, limit=101
+        )

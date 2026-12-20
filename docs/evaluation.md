@@ -36,7 +36,7 @@ than inventing an answer.
   labeled relevant source, reported separately from citation accuracy.
 - **Refusal-marker rate** — whether the answer contains one of the configured refusal phrases. This is a phrase-based proxy, not a semantic judgment of whether the response truly abstained.
 
-## Last measured live retrieval benchmark baseline (before chunker correction)
+## Historical live retrieval benchmark baseline (legacy path)
 
 Measured with:
 
@@ -44,11 +44,9 @@ Measured with:
 HF_HUB_OFFLINE=1 .venv/bin/python -u -m backend.evaluation.benchmark --live
 ```
 
-The live run seeds a temporary organization through the production document
-pipeline, indexes the benchmark corpus in PostgreSQL/Qdrant, evaluates all 60
-questions, and then removes the seeded data.
+The historical run seeded a temporary organization through the legacy `process_document` / `DocumentChunk` path, indexed the corpus in PostgreSQL/Qdrant, evaluated all 60 questions, and removed the seeded data. It did not exercise the current generation-aware production retrieval path.
 
-**Last measured result: 16 documents / 220 chunks / 60 evaluation questions.**
+**Historical result: 16 documents / 220 chunks / 60 evaluation questions.**
 
 | configuration | Recall@1 | Recall@5 | Recall@10 | Precision@10 | MRR |
 |---|---:|---:|---:|---:|---:|
@@ -77,9 +75,9 @@ questions, and then removes the seeded data.
   occurrence. Re-run the live benchmark after reindexing and refresh the chunk
   count and metrics before treating this as the current baseline.
 
-## Cleanup verification
+## Historical legacy cleanup verification
 
-The completed live run reported:
+The completed legacy-path run reported:
 
 - leftover documents: **0**
 - leftover chunks: **0**
@@ -87,8 +85,7 @@ The completed live run reported:
 - leftover users: **0**
 - leftover Qdrant points: **0**
 
-This verifies that the temporary benchmark organization and its indexed data
-were removed after evaluation.
+This verifies the legacy benchmark's temporary organization and indexed data were removed. The corrected generation-aware harness now additionally verifies generation chunks, generation rows, write intents, cleanup jobs, audit rows, storage, and Qdrant points.
 
 ## Historical results
 
@@ -104,6 +101,39 @@ The historical live result was:
 
 Those numbers came from the earlier corpus and are intentionally separated from
 the current 60-question evaluation.
+
+## Chunk-overlap experiment
+
+The chunk-overlap sweep keeps the chunk size fixed at the production default
+(3,000 characters), uses the same labelled questions and source documents for
+each run, and compares overlap values of 0, 150, 300, 400, and 600 characters.
+It reports chunk count, Recall@1/5/10, Precision@10, nDCG@10, and MRR for BM25.
+
+Run it with:
+
+```bash
+.venv/bin/python -m backend.evaluation.benchmark --overlap-sweep
+```
+
+A second command evaluates a separate holdout made from eight generated
+synthetic DOCX documents and 40 independently worded questions. It runs the
+actual DOCX extractor and production chunker for every overlap setting:
+
+```bash
+.venv/bin/python -m backend.evaluation.holdout_overlap_benchmark
+```
+
+The synthetic corpus is deliberately separate from the existing 16-document
+benchmark corpus. It is useful for repeatable regression checks, but it is not
+a substitute for evaluating newly supplied real-world customer documents.
+Its metrics are BM25 retrieval metrics only; it does not measure dense search,
+reranking, generation, citations, or semantic answer quality.
+
+This is an offline lexical-retrieval experiment. It does not establish the
+best overlap for dense retrieval, reranking, answer quality, citation support,
+or unseen documents. Those require the generation-managed live evaluation and
+a separately held-out document/question set. Do not select a production
+configuration from this sweep alone.
 
 ## Reproducing
 
@@ -133,3 +163,8 @@ than production data.
 - Local model latency is hardware-dependent and is not a production SLA.
 - No claim is made that reranking improves retrieval unless a measured
   benchmark demonstrates it.
+
+
+## Historical metric scope
+
+The previously published live benchmark table was produced using the legacy `DocumentChunk` ingestion and retrieval path. It is retained for historical comparison only and must not be interpreted as a measurement of the current generation-aware production RAG path. The corrected harness has not yet been run against the local model/runtime stack, so no current production-path retrieval metrics are claimed. The corrected `--live` retrieval benchmark now ingests through `process_document_generation`, evaluates active-generation dense and BM25 retrieval, applies the same tenant-scoped query normalization as the RAG service, and runs the full hybrid path with `use_active_generations=True`. The end-to-end answer benchmark also uses active-generation chunks for its ground-truth corpus and calls the production `answer_question` service. Re-run it after reindexing before publishing current production retrieval metrics.

@@ -28,6 +28,7 @@ from backend.repositories.document_repository import (
     renew_document_processing_lease,
 )
 from backend.services.document_chunking import split_document
+from backend.services.document_overview_service import build_document_overview
 from backend.services.document_extraction import extract_document
 from backend.services.embedding_service import EmbeddingService
 from backend.repositories.qdrant_repository import QdrantRepository
@@ -36,6 +37,8 @@ from backend.repositories.document_lifecycle_repository import (
     finish_generation_write_intent,
 )
 from backend.services.storage import LocalStorage
+from backend.services.query_normalization_service import invalidate_query_vocabulary
+from backend.services.bm25_service import invalidate_bm25_index
 
 logger = logging.getLogger(LOGGER_NAME)
 
@@ -136,11 +139,16 @@ def process_document_generation(
         if not _renew(db, document_id, attempt_id):
             return False
 
+        overview_summary, overview_topics = build_document_overview(
+            extracted.text,
+        )
         generation_id = create_staging_generation(
             db,
             document_id,
             organization_id,
             attempt_id,
+            summary=overview_summary,
+            topics=overview_topics,
         )
         if generation_id is None:
             db.rollback()
@@ -282,6 +290,8 @@ def process_document_generation(
             locked_document.word_count = extracted.word_count
             locked_document.character_count = extracted.character_count
         db.commit()
+        invalidate_bm25_index(organization_id)
+        invalidate_query_vocabulary(organization_id)
         return True
 
     except Exception as exc:

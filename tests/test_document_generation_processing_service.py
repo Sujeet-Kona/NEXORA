@@ -89,6 +89,11 @@ def test_attempt_owned_generation_processing_promotes_ready_document(
 ):
     document = _pending_document(db, "generation-worker-success@example.com")
     _stub_extraction(monkeypatch)
+    invalidated_organizations = []
+    monkeypatch.setattr(
+        "backend.services.document_generation_processing_service.invalidate_query_vocabulary",
+        invalidated_organizations.append,
+    )
     vectors = _VectorRepository()
 
     result = process_document_generation(
@@ -110,10 +115,13 @@ def test_attempt_owned_generation_processing_promotes_ready_document(
     assert document.processing_lease_expires_at is None
     assert document.active_generation_id == generation.id
     assert generation.status == "active"
+    assert generation.summary == "extractable document text"
+    assert isinstance(generation.topics, list)
     assert len(vectors.records) == 2
     assert document.page_count == 1
     assert document.word_count == 3
     assert document.character_count == len("extractable document text")
+    assert invalidated_organizations == [document.organization_id]
 
 
 def test_generation_processing_failure_preserves_no_active_generation(

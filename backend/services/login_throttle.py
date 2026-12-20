@@ -1,10 +1,9 @@
 """Lightweight, in-process login throttle.
 
-Repeated failed logins for a given email are counted; after a configurable
-number of consecutive failures the account is locked out for a fixed window.
-The mechanism is deterministic (a caller-supplied clock can drive it), recoverable
-(the lock expires automatically and a successful login clears all state), and
-requires no external infrastructure such as Redis.
+Repeated failed logins for a given email are counted within a bounded failure
+window; after a configurable number of consecutive failures the account is
+locked out for a fixed window. The mechanism is deterministic (a caller-
+supplied clock can drive it), recoverable, and requires no external service.
 """
 
 import math
@@ -13,9 +12,6 @@ from threading import Lock
 from time import monotonic
 
 
-# Bound the number of tracked emails so an attacker spraying distinct addresses
-# cannot grow the table without limit. When exceeded, expired/idle entries are
-# pruned before a new one is recorded.
 _MAX_TRACKED_EMAILS = 10_000
 
 
@@ -26,9 +22,18 @@ class LoginThrottle:
         max_attempts: int,
         lockout_seconds: int,
         clock: Callable[[], float] = monotonic,
+        failure_window_seconds: int = 900,
     ):
+        if max_attempts <= 0:
+            raise ValueError("max_attempts must be greater than zero")
+        if lockout_seconds < 0:
+            raise ValueError("lockout_seconds cannot be negative")
+        if failure_window_seconds <= 0:
+            raise ValueError("failure_window_seconds must be greater than zero")
+
         self.max_attempts = max_attempts
         self.lockout_seconds = lockout_seconds
+        self.failure_window_seconds = failure_window_seconds
         self._clock = clock
         self._lock = Lock()
         self._records: dict[str, dict[str, float]] = {}
@@ -37,14 +42,16 @@ class LoginThrottle:
         return self._clock()
 
     def _is_record_active(self, record: dict[str, float]) -> bool:
-        if record["failures"] > 0:
+        now = self._now()
+        if now < record["locked_until"]:
             return True
 
-        return self._now() < record["locked_until"]
+        return (
+            record["failures"] > 0
+            and now - record["last_failure_at"] < self.failure_window_seconds
+        )
 
     def seconds_until_unlock(self, email: str) -> int:
-        # Reads must share the same lock as failure registration/reset. Login
-        # endpoints run concurrently in FastAPI's thread pool.
         with self._lock:
             record = self._records.get(email)
 
@@ -52,7 +59,6 @@ class LoginThrottle:
                 return 0
 
             remaining = record["locked_until"] - self._now()
-
             if remaining <= 0:
                 return 0
 
@@ -61,30 +67,52 @@ class LoginThrottle:
     def is_locked(self, email: str) -> bool:
         return self.seconds_until_unlock(email) > 0
 
-    def register_failure(self, email: str) -> None:
+    def register_failure(self, email: str) -> int:
+        """Record a failure or return a retry delay when capacity is saturated.
+
+        Existing account state is never evicted to admit attacker-controlled
+        email keys. A new key rejected at capacity must also be rate-limited by
+        the caller rather than silently bypassing the per-account throttle.
+        """
         with self._lock:
+            now = self._now()
             record = self._records.get(email)
 
-            if record is None and len(self._records) >= _MAX_TRACKED_EMAILS:
-                self._prune_expired_locked()
-                # Preserve existing failure/lockout state rather than evicting
-                # active keys under an address-spraying attack. When the map
-                # remains full, new distinct addresses are not tracked.
-                if len(self._records) >= _MAX_TRACKED_EMAILS:
-                    return
-                record = self._records.get(email)
+            if record is not None and not self._is_record_active(record):
+                del self._records[email]
+                record = None
 
-            if record is None or not self._is_record_active(record):
-                record = {"failures": 0.0, "locked_until": 0.0}
+            if record is None and len(self._records) >= _MAX_TRACKED_EMAILS:
+                self._prune_expired_locked(now)
+                if len(self._records) >= _MAX_TRACKED_EMAILS:
+                    expiry_times = []
+                    for active_record in self._records.values():
+                        locked_until = active_record["locked_until"]
+                        if locked_until > now:
+                            expiry_times.append(locked_until)
+                        else:
+                            expiry_times.append(
+                                active_record["last_failure_at"]
+                                + self.failure_window_seconds
+                            )
+                    return max(1, math.ceil(min(expiry_times) - now))
+
+            if record is None:
+                record = {
+                    "failures": 0.0,
+                    "locked_until": 0.0,
+                    "last_failure_at": now,
+                }
                 self._records[email] = record
 
             record["failures"] += 1
+            record["last_failure_at"] = now
 
             if record["failures"] >= self.max_attempts:
-                record["locked_until"] = (
-                    self._now() + self.lockout_seconds
-                )
+                record["locked_until"] = now + self.lockout_seconds
                 record["failures"] = 0.0
+
+            return 0
 
     def reset(self, email: str) -> None:
         with self._lock:
@@ -94,11 +122,16 @@ class LoginThrottle:
         with self._lock:
             self._records.clear()
 
-    def _prune_expired_locked(self) -> None:
-        now = self._now()
-
+    def _prune_expired_locked(self, now: float) -> None:
         for email in list(self._records):
             record = self._records[email]
-
-            if record["failures"] <= 0 and record["locked_until"] <= now:
+            failure_window_expired = (
+                record["failures"] > 0
+                and now - record["last_failure_at"] >= self.failure_window_seconds
+            )
+            lockout_expired = (
+                record["failures"] <= 0
+                and record["locked_until"] <= now
+            )
+            if failure_window_expired or lockout_expired:
                 del self._records[email]

@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -322,6 +323,18 @@ class DocumentProcessingGeneration(Base):
         default="staging",
         server_default="staging",
         nullable=False,
+    )
+
+    # Extractive, generation-owned metadata. Only active generations are
+    # exposed to corpus overview queries; legacy generations remain nullable.
+    summary: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    topics: Mapped[list[str] | None] = mapped_column(
+        JSON,
+        nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(

@@ -272,7 +272,7 @@ def test_throttle_does_not_grow_past_capacity_when_all_keys_are_active(
 
     throttle.register_failure("first@example.com")
     throttle.register_failure("second@example.com")
-    throttle.register_failure("third@example.com")
+    assert throttle.register_failure("third@example.com") > 0
 
     assert set(throttle._records) == {
         "first@example.com",
@@ -281,7 +281,7 @@ def test_throttle_does_not_grow_past_capacity_when_all_keys_are_active(
     assert len(throttle._records) == 2
 
     # Existing keys continue accumulating failures even while the map is full.
-    throttle.register_failure("first@example.com")
+    assert throttle.register_failure("first@example.com") == 0
     assert throttle._records["first@example.com"]["failures"] == 2
     assert len(throttle._records) == 2
 
@@ -302,6 +302,39 @@ def test_throttle_prunes_expired_lockouts_before_tracking_new_email(monkeypatch)
 
     assert set(throttle._records) == {"third@example.com"}
     assert len(throttle._records) == 1
+
+
+def test_throttle_expires_idle_failure_counters_before_capacity(monkeypatch):
+    monkeypatch.setattr(
+        "backend.services.login_throttle._MAX_TRACKED_EMAILS",
+        2,
+    )
+    clock = FakeClock()
+    throttle = LoginThrottle(
+        max_attempts=5,
+        lockout_seconds=60,
+        failure_window_seconds=30,
+        clock=clock,
+    )
+
+    throttle.register_failure("first@example.com")
+    throttle.register_failure("second@example.com")
+    assert len(throttle._records) == 2
+
+    clock.advance(31)
+    throttle.register_failure("third@example.com")
+
+    assert set(throttle._records) == {"third@example.com"}
+
+
+def test_throttle_rejects_invalid_configuration():
+    for kwargs in (
+        {"max_attempts": 0, "lockout_seconds": 60},
+        {"max_attempts": 5, "lockout_seconds": -1},
+        {"max_attempts": 5, "lockout_seconds": 60, "failure_window_seconds": 0},
+    ):
+        with pytest.raises(ValueError):
+            LoginThrottle(**kwargs)
 
 
 def test_throttle_read_methods_acquire_shared_lock():
@@ -364,6 +397,40 @@ def test_login_service_locks_after_repeated_failures(db):
         )
 
     assert exc_info.value.retry_after == 60
+
+
+def test_login_service_rejects_new_email_when_throttle_capacity_is_full(
+    db,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "backend.services.login_throttle._MAX_TRACKED_EMAILS",
+        1,
+    )
+    register_user_service(
+        db=db,
+        email="capacity@example.com",
+        full_name="Capacity User",
+        password="MySecret123!",
+    )
+    clock = FakeClock()
+    throttle = LoginThrottle(
+        max_attempts=5,
+        lockout_seconds=60,
+        clock=clock,
+    )
+    throttle.register_failure("occupied@example.com")
+
+    with pytest.raises(TooManyLoginAttemptsError) as exc_info:
+        login_user_service(
+            db=db,
+            email="capacity@example.com",
+            password="WrongPassword!",
+            throttle=throttle,
+        )
+
+    assert exc_info.value.retry_after > 0
+    assert set(throttle._records) == {"occupied@example.com"}
 
 
 def test_login_service_recovers_after_lockout_window(db):

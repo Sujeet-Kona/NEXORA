@@ -27,7 +27,7 @@ from uuid import uuid4
 
 from backend.core.config import settings
 from backend.db.database import SessionLocal
-from backend.db.models import Document, DocumentChunk
+from backend.db.models import AuditLog, Document, User
 from backend.evaluation.benchmark import (
     cleanup_live_corpus,
     seed_live_corpus,
@@ -43,6 +43,9 @@ from backend.evaluation.metrics import (
     fact_matches,
     indicates_refusal,
     latency_summary,
+)
+from backend.repositories.document_generation_repository import (
+    get_active_generation_chunks,
 )
 from backend.repositories.qdrant_repository import QdrantRepository
 from backend.repositories.user_repository import create_user
@@ -140,7 +143,7 @@ def _relevant_chunk_ids(
             "Ground truth not found for: " + case.question
         )
 
-    return relevant
+    return {int(chunk_id) for chunk_id in relevant}
 
 
 def _ask(
@@ -414,10 +417,10 @@ def run() -> None:
     negative_cases = load_negative_cases()
 
     db = SessionLocal()
-    embedding_service = EmbeddingService()
-    qdrant_repository = QdrantRepository()
-    storage = LocalStorage(settings.storage_path)
-    llm_client = OllamaLLMClient()
+    embedding_service = None
+    qdrant_repository = None
+    storage = None
+    llm_client = None
 
     organization_id = None
     user_id = None
@@ -433,6 +436,11 @@ def run() -> None:
     ]
 
     try:
+        embedding_service = EmbeddingService()
+        qdrant_repository = QdrantRepository()
+        storage = LocalStorage(settings.storage_path)
+        llm_client = OllamaLLMClient()
+
         user = create_user(
             db=db,
             email=(
@@ -488,21 +496,17 @@ def run() -> None:
             for document in documents
         }
 
-        chunks = (
-            db.query(DocumentChunk)
-            .filter(
-                DocumentChunk.organization_id
-                == organization_id,
-            )
-            .order_by(
-                DocumentChunk.document_id,
-                DocumentChunk.chunk_index,
-            )
-            .all()
+        chunks = get_active_generation_chunks(
+            db=db,
+            organization_id=organization_id,
         )
+        if not documents or not chunks:
+            raise RuntimeError(
+                "Generation-managed answer benchmark corpus produced no active chunks."
+            )
 
         print("Corpus documents:", len(documents))
-        print("Corpus chunks:", len(chunks))
+        print("Active-generation chunks:", len(chunks))
         print("Questions:", len(cases))
         print("Negative questions:", len(negative_cases))
 
@@ -526,16 +530,29 @@ def run() -> None:
         print_comparison(results)
 
     finally:
-        if organization_id is not None and user_id is not None:
-            cleanup_live_corpus(
-                db=db,
-                qdrant_repository=qdrant_repository,
-                storage=storage,
-                organization_id=organization_id,
-                user_id=user_id,
-            )
-
-        db.close()
+        try:
+            if organization_id is not None and user_id is not None:
+                if qdrant_repository is None or storage is None:
+                    raise RuntimeError(
+                        "Answer benchmark resources were not initialized for cleanup."
+                    )
+                cleanup_live_corpus(
+                    db=db,
+                    qdrant_repository=qdrant_repository,
+                    storage=storage,
+                    organization_id=organization_id,
+                    user_id=user_id,
+                )
+            elif user_id is not None:
+                db.query(AuditLog).filter(
+                    AuditLog.actor_user_id == user_id,
+                ).delete(synchronize_session=False)
+                db.query(User).filter(User.id == user_id).delete(
+                    synchronize_session=False,
+                )
+                db.commit()
+        finally:
+            db.close()
 
 
 def main() -> None:

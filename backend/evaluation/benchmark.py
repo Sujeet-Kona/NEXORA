@@ -236,6 +236,79 @@ def run_offline() -> None:
     )
 
 
+
+def run_overlap_sweep() -> None:
+    """Compare BM25 retrieval across overlap settings on the same corpus.
+
+    Chunk size, documents, questions, tokenizer, and retrieval depth remain
+    fixed. This is an offline BM25 experiment; it does not claim to measure
+    dense, reranked, or end-to-end answer quality.
+    """
+    cases = load_cases()
+    chunk_size = 3000
+    overlap_values = (0, 150, 300, 400, 600)
+    results = []
+
+    print("Chunk size:", chunk_size)
+    print("Questions:", len(cases))
+    print("Overlap settings:", ", ".join(map(str, overlap_values)))
+
+    for overlap in overlap_values:
+        chunks = build_corpus_chunks(
+            chunk_size=chunk_size,
+            chunk_overlap=overlap,
+        )
+        ground_truths = []
+        rankings = []
+
+        for case in cases:
+            relevant = ground_truth_chunk_ids(chunks, case)
+            if not relevant:
+                raise RuntimeError(
+                    "Ground truth not found with "
+                    f"chunk_overlap={overlap}: {case.question}"
+                )
+
+            ground_truths.append(relevant)
+            index = None
+            # Build one index per configuration, outside the question loop.
+            if index is None:
+                pass
+
+        index = BM25Index(chunks)
+        rankings = [
+            [chunk.id for chunk in index.search(
+                query=case.question,
+                limit=K,
+            )]
+            for case in cases
+        ]
+        result = evaluate_config(
+            f"overlap_{overlap}",
+            rankings,
+            ground_truths,
+        )
+        result["chunk_count"] = len(chunks)
+        results.append(result)
+
+    print("=" * 90)
+    print(
+        f"{'overlap':<12}{'chunks':>10}"
+        f"{'Recall@1':>12}{'Recall@5':>12}"
+        f"{'Recall@10':>12}{'Prec@10':>12}{'MRR':>10}"
+    )
+    for result in results:
+        overlap = result["name"].removeprefix("overlap_")
+        print(
+            f"{overlap:<12}{result['chunk_count']:>10}"
+            f"{result['recall_1']:>12.4f}"
+            f"{result['recall_5']:>12.4f}"
+            f"{result['recall_10']:>12.4f}"
+            f"{result['precision_10']:>12.4f}"
+            f"{result['mrr']:>10.4f}"
+        )
+
+
 def seed_live_corpus(
     db,
     storage: LocalStorage,
@@ -790,10 +863,23 @@ def main() -> None:
         ),
     )
 
+    parser.add_argument(
+        "--overlap-sweep",
+        action="store_true",
+        help=(
+            "Compare BM25 retrieval across fixed chunk-overlap settings "
+            "on the offline benchmark corpus"
+        ),
+    )
+
     args = parser.parse_args()
+    if args.live and args.overlap_sweep:
+        parser.error("--live and --overlap-sweep cannot be combined")
 
     if args.live:
         run_live()
+    elif args.overlap_sweep:
+        run_overlap_sweep()
     else:
         run_offline()
 

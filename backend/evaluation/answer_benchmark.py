@@ -143,7 +143,7 @@ def _relevant_chunk_ids(
             "Ground truth not found for: " + case.question
         )
 
-    return relevant
+    return {int(chunk_id) for chunk_id in relevant}
 
 
 def _ask(

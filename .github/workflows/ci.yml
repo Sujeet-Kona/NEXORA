@@ -161,6 +161,9 @@ jobs:
       - name: Run offline retrieval benchmark
         run: python -m backend.evaluation.benchmark
 
+      - name: Run chunk-overlap retrieval sweep
+        run: python -m backend.evaluation.benchmark --overlap-sweep
+
       - name: Run tests
         id: pytest
         run: pytest -q --junitxml=test-results.xml

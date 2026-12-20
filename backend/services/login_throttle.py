@@ -63,10 +63,16 @@ class LoginThrottle:
 
     def register_failure(self, email: str) -> None:
         with self._lock:
-            if len(self._records) >= _MAX_TRACKED_EMAILS:
-                self._prune_expired_locked()
-
             record = self._records.get(email)
+
+            if record is None and len(self._records) >= _MAX_TRACKED_EMAILS:
+                self._prune_expired_locked()
+                # Preserve existing failure/lockout state rather than evicting
+                # active keys under an address-spraying attack. When the map
+                # remains full, new distinct addresses are not tracked.
+                if len(self._records) >= _MAX_TRACKED_EMAILS:
+                    return
+                record = self._records.get(email)
 
             if record is None or not self._is_record_active(record):
                 record = {"failures": 0.0, "locked_until": 0.0}

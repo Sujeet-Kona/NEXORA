@@ -34,9 +34,12 @@ in NEXORA today, with where each lives in the code.
   network timings can still vary.
 - Failed login → throttle records a failure, `login.failure` audit event, and a
   uniform **401**. The throttle (`login_throttle.py`) is thread-safe, in-process,
-  caps tracked emails at 10,000, and uses an injectable clock for tests. After
-  `LOGIN_MAX_FAILED_ATTEMPTS` (5) it locks the email for `LOGIN_LOCKOUT_SECONDS`
-  (300) and returns **429**.
+  caps tracked emails at 10,000, and uses an injectable clock for tests. At
+  capacity it preserves existing tracked state and does not add new distinct
+  addresses until expired lockouts can be pruned; per-email protection for
+  untracked addresses is therefore best-effort during address spraying. After
+  `LOGIN_MAX_FAILED_ATTEMPTS` (5) it locks a tracked email for
+  `LOGIN_LOCKOUT_SECONDS` (300) and returns **429**.
 
 ## Tokens
 

@@ -329,6 +329,14 @@ def cleanup_live_corpus(
         },
         synchronize_session=False,
     )
+    db.query(DocumentProcessingGeneration).filter(
+        DocumentProcessingGeneration.organization_id == organization_id,
+    ).update(
+        {
+            DocumentProcessingGeneration.status: "retired",
+        },
+        synchronize_session=False,
+    )
     db.commit()
 
     cleanup_deadline = time.monotonic() + max(

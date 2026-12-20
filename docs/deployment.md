@@ -8,18 +8,20 @@ exact-head CI checks.
 
 ## Current integration verification (2026-12-20)
 
-PR #30 head `583c1efed42b582432a1e03b851d28b60326c29e` passed GitHub Actions run
-[#672](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50614465358).
+PR #30 head `54d3c3212d79e12f6e559d1786e6e76c828b2bc5` passed GitHub Actions run
+[#677](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414).
 The PostgreSQL/Qdrant test job completed production Compose configuration and
 stack smoke checks, database migrations, dependency security audit, backend
 byte-compilation, Ruff lint, the deterministic offline retrieval benchmark,
-and the full test suite. The separate native ARM64 production API image build
-also passed.
+and **769 tests** (149.14 seconds). The separate native ARM64 production API
+image build also passed.
 
-This is repository/CI evidence, not a live deployment claim. It does not
-establish target-host model performance, external-provider availability,
-off-host backup, or a completed isolated restore drill. The successful Compose
-smoke test validates the CI environment only.
+The Playwright browser suite uses mocked API responses; it validates frontend
+behavior but is not a live browser-to-backend end-to-end run. This is
+repository/CI evidence, not a live deployment claim. It does not establish
+target-host model performance, external-provider availability, off-host
+backup, or a completed isolated restore drill. The successful Compose smoke
+test validates the CI environment only.
 
 ## OCI Always Free target sizing (checked 2026-12-19)
 

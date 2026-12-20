@@ -1,8 +1,8 @@
 # Deployment Readiness
 
-**Assessment date:** 2026-12-19
+**Assessment date:** 2026-12-20
 **Branch under review:** `feat/frontend-production-integration`  
-**Verified head:** `cc1bedcf1269a9e67cfdd6d072e23f66cf329b6b`
+**Verified head:** `54d3c3212d79e12f6e559d1786e6e76c828b2bc5`
 **Scope:** repository integration, automated verification, and remaining live
 deployment/operations work.
 
@@ -10,8 +10,8 @@ deployment/operations work.
 
 ### Repository integration CI: PASS
 
-PR #30 integration head `cc1bedcf1269a9e67cfdd6d072e23f66cf329b6b`
-passed GitHub Actions run [#50507726839](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50507726839).
+PR #30 integration head `54d3c3212d79e12f6e559d1786e6e76c828b2bc5`
+passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#677).
 
 ### Public production deployment: NOT CLAIMED
 
@@ -49,9 +49,9 @@ availability, throughput, recovery time, or scale that has not been measured.
 
 The latest PR #30 integration run completed successfully:
 
-- **737 tests passed** in 149.51 seconds, with no reported failures.
-- GitHub Actions run [50507726839](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50507726839)
-  tested exact head `cc1bedcf1269a9e67cfdd6d072e23f66cf329b6b`.
+- **769 tests passed** in 149.14 seconds, with no reported failures.
+- GitHub Actions run [50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#677)
+  tested exact head `54d3c3212d79e12f6e559d1786e6e76c828b2bc5`.
 - The preceding backup recovery change at `797d40e99a57eecac37b6dcdd8b9e94696d38f43`
   also passed CI run [50507691264](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50507691264).
 - The production API image built successfully on a native ARM64 runner.
@@ -63,7 +63,10 @@ The latest PR #30 integration run completed successfully:
   and the full pytest suite passed.
 - The Playwright browser journey passed login, workspace creation, document
   upload, complete and interrupted answer streams, citation passage preview,
-  mobile workspace navigation, accessible sign-out, and logout.
+  mobile workspace navigation, accessible sign-out, and logout. The browser
+  test intercepts API calls with mocked responses; it verifies frontend
+  behavior, not a browser journey against the live FastAPI/PostgreSQL/Qdrant
+  stack.
 - The CI run verifies the repository's Compose stack in a clean GitHub-hosted
   environment. It does not verify a real OCI VM, DNS/TLS, external LLM quota,
   ARM64 model inference performance, off-host backups, or a completed restore
@@ -71,7 +74,7 @@ The latest PR #30 integration run completed successfully:
 
 ### Remaining operational verification
 
-The backup/restore scripts have not been executed against a real deployment. The backup script currently has shell-syntax and static contract checks; automated mocked success/failure-path coverage is still required.
+The backup/restore scripts have not been executed against a real deployment. The backup script has shell-syntax/static contract checks and mocked success/failure-path tests in `tests/test_backup_prod.py`; these do not replace an actual encrypted backup and isolated restore drill.
 No off-host backup, isolated restore drill, target-VM performance measurement,
 public DNS/TLS check, or live OCI application journey is claimed. The live
 retrieval benchmark must also be rerun after reindexing with the repeated-source
@@ -122,8 +125,9 @@ Implemented controls include:
 - constant-time login verification using a dummy hash
 - JWT expiry enforcement
 - supported HMAC algorithm validation
-- refresh-token hashing, rotation, and revocation
-- JTI denylisting
+- refresh-token hashing, single-use rotation, and revocation
+- concurrent PostgreSQL refresh-rotation regression coverage
+- no access-token JTI denylist: logout revokes the refresh token, while an already-issued access token remains valid until its expiry (30 minutes by default)
 - per-email login throttling
 - upload size/content-type/magic-byte validation
 - guarded local file storage

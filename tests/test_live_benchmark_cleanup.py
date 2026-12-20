@@ -1,4 +1,3 @@
-from pathlib import Path
 from types import SimpleNamespace
 
 from backend.db.models import (
@@ -106,6 +105,7 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
     )
 
     assert db.committed is True
+    assert deleted_points == []
     assert DocumentGenerationChunk in db.deleted_models
     assert DocumentProcessingGeneration in db.deleted_models
     assert DocumentGenerationWriteIntent in db.deleted_models

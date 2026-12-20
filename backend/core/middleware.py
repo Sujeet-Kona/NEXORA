@@ -81,7 +81,13 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
             status_code = response.status_code
             response.headers[REQUEST_ID_HEADER] = request_id
+            is_frontend_document = (
+                request.url.path == "/"
+                and response.headers.get("content-type", "").startswith("text/html")
+            )
             for header, value in SECURITY_RESPONSE_HEADERS.items():
+                if header == "Content-Security-Policy" and not is_frontend_document:
+                    continue
                 response.headers[header] = value
             return response
         finally:

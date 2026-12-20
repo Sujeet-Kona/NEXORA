@@ -145,11 +145,14 @@ See [multi-tenancy.md](multi-tenancy.md).
 
 ## Browser security headers
 
-The API applies a Content Security Policy, `X-Frame-Options: DENY`,
-`X-Content-Type-Options: nosniff`, a strict referrer policy, and a restrictive
-Permissions Policy to responses. The CSP permits the Google Fonts stylesheet
-and font host used by the frontend; inline styles remain allowed for the
-frontend's runtime layout effects. Scripts are restricted to same-origin.
+The frontend document at `/` receives a Content Security Policy; all API
+responses also receive `X-Frame-Options: DENY`, `X-Content-Type-Options:
+nosniff`, a strict referrer policy, and a restrictive Permissions Policy. The
+CSP permits the Google Fonts stylesheet and font host used by the frontend;
+inline styles remain allowed for its runtime layout effects, while scripts are
+restricted to same-origin. FastAPI's built-in `/docs` and `/redoc` pages are
+excluded from this CSP because their bootstrap scripts and assets are loaded
+inline/from a CDN; the other defensive response headers still apply.
 
 ## Known limitations (honest)
 

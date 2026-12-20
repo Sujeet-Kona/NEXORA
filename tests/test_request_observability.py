@@ -86,10 +86,14 @@ def test_security_headers_are_present_on_api_responses(client):
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["X-Content-Type-Options"] == "nosniff"
     assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
-    csp = response.headers["Content-Security-Policy"]
+    frontend_response = client.get("/")
+    csp = frontend_response.headers["Content-Security-Policy"]
     assert "frame-ancestors 'none'" in csp
     assert "script-src 'self'" in csp
     assert "https://fonts.googleapis.com" in csp
+    # FastAPI's Swagger/ReDoc pages use inline bootstrap scripts and CDN assets;
+    # do not apply the frontend-only CSP to those built-in documentation routes.
+    assert "Content-Security-Policy" not in client.get("/docs").headers
 
 
 def test_request_without_id_gets_generated_id(client):

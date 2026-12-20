@@ -36,6 +36,7 @@ class BM25Chunk:
     text: str
     page_start: int | None
     page_end: int | None
+    generation_id: str | None = None
 
 
 class BM25Index:
@@ -93,12 +94,19 @@ class BM25Index:
 
 
 _cache: "OrderedDict[int, BM25Index]" = OrderedDict()
+_active_cache: "OrderedDict[tuple[int, tuple[tuple[int, str, int], ...]], BM25Index]" = OrderedDict()
+_MAX_ACTIVE_CACHED_INDEXES = 8
+_MAX_ACTIVE_INDEX_CHUNKS = 5000
+_MAX_ACTIVE_INDEX_CHARACTERS = 250_000
 _lock = RLock()
 
 
 def invalidate_bm25_index(organization_id: int) -> None:
     with _lock:
         _cache.pop(organization_id, None)
+        for key in list(_active_cache):
+            if key[0] == organization_id:
+                _active_cache.pop(key, None)
 
 
 def _evict_locked_if_needed() -> None:
@@ -134,4 +142,65 @@ def get_bm25_index(db: Session, organization_id: int) -> BM25Index:
         index = BM25Index(chunks)
         _cache[organization_id] = index
         _evict_locked_if_needed()
+        return index
+
+
+
+def get_active_generation_bm25_index(
+    organization_id: int,
+    chunks: list,
+) -> BM25Index:
+    """Return a bounded index keyed by the exact active-generation chunk set.
+
+    Active generation rows are immutable after promotion. The key includes
+    tenant, document, generation, and chunk IDs, so a replacement or deletion
+    cannot reuse an index from a previous active snapshot. The cache stores
+    detached BM25Chunk values, never SQLAlchemy ORM instances.
+    """
+    if not chunks:
+        return BM25Index([])
+
+    signature = tuple(
+        sorted(
+            (
+                int(chunk.document_id),
+                str(chunk.generation_id),
+                int(chunk.id),
+            )
+            for chunk in chunks
+        )
+    )
+    cacheable = (
+        len(chunks) <= _MAX_ACTIVE_INDEX_CHUNKS
+        and sum(len(chunk.text) for chunk in chunks)
+        <= _MAX_ACTIVE_INDEX_CHARACTERS
+        and all(getattr(chunk, "generation_id", None) for chunk in chunks)
+    )
+
+    key = (organization_id, signature)
+    with _lock:
+        if cacheable:
+            cached = _active_cache.get(key)
+            if cached is not None:
+                _active_cache.move_to_end(key)
+                return cached
+
+        detached_chunks = [
+            BM25Chunk(
+                id=chunk.id,
+                document_id=chunk.document_id,
+                organization_id=organization_id,
+                chunk_index=chunk.chunk_index,
+                text=chunk.text,
+                page_start=chunk.page_start,
+                page_end=chunk.page_end,
+                generation_id=getattr(chunk, "generation_id", None),
+            )
+            for chunk in chunks
+        ]
+        index = BM25Index(detached_chunks)
+        if cacheable:
+            _active_cache[key] = index
+            while len(_active_cache) > _MAX_ACTIVE_CACHED_INDEXES:
+                _active_cache.popitem(last=False)
         return index

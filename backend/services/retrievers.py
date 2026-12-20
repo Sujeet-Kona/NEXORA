@@ -7,7 +7,10 @@ from backend.repositories.document_repository import (
     get_document_names,
 )
 from backend.repositories.qdrant_repository import QdrantRepository
-from backend.services.bm25_service import BM25Index, get_bm25_index
+from backend.services.bm25_service import (
+    get_active_generation_bm25_index,
+    get_bm25_index,
+)
 from backend.repositories.document_generation_repository import get_active_generation_chunks
 from backend.services.embedding_service import EmbeddingService
 from backend.services.retrieval_service import (
@@ -154,9 +157,14 @@ class ActiveGenerationLexicalRetriever:
         if not chunks:
             return []
 
-        # Avoid a process-local cache here: active generations can change
-        # after promotion, and this index must reflect the SQL active set.
-        results = BM25Index(chunks).search(
+        # The index key includes the exact tenant-scoped active generation
+        # and chunk IDs. A promoted generation therefore cannot reuse stale
+        # BM25 data from the previous active snapshot.
+        index = get_active_generation_bm25_index(
+            organization_id,
+            chunks,
+        )
+        results = index.search(
             query=query,
             limit=self.limit,
             document_ids=document_ids,

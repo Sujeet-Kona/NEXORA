@@ -261,12 +261,14 @@ def is_document_inventory_question(question: str) -> bool:
     return any(
         signal in normalized
         for signal in (
-            "what documents",
-            "which documents",
-            "which document",
-            "list documents",
+            "what documents have i uploaded",
+            "which documents have i uploaded",
+            "what documents are uploaded",
             "documents have i uploaded",
             "documents i've uploaded",
-            "uploaded documents",
+            "list documents",
+            "list my documents",
+            "show my documents",
+            "uploaded document names",
         )
     )

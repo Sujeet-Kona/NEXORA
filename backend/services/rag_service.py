@@ -111,11 +111,11 @@ def _retrieve_question_parts(
         for index, chunk in enumerate(usable_chunks(chunks), start=1)
     }
     evidence_by_part = [
-        [
+        sorted(
             citation_indexes[identity]
             for identity in part_hits[index]
             if identity in citation_indexes
-        ]
+        )
         for index in range(len(parts))
     ]
     return parts, chunks, evidence_by_part

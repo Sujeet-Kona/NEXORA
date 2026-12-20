@@ -281,10 +281,13 @@ def run_overlap_sweep() -> None:
 
         index = BM25Index(chunks)
         rankings = [
-            [chunk.id for chunk in index.search(
-                query=case.question,
-                limit=K,
-            )]
+            [
+                chunk.id
+                for chunk, _score in index.search(
+                    query=case.question,
+                    limit=K,
+                )
+            ]
             for case in cases
         ]
         result = evaluate_config(

@@ -59,11 +59,7 @@ def build_document_overview(
         if token.lower() not in _STOPWORDS and not token.isdigit()
     ]
     counts = Counter(tokens)
-    first_seen = {
-        term: index
-        for index, term in enumerate(tokens)
-        if term not in first_seen
-    } if False else {}
+    first_seen: dict[str, int] = {}
     for index, term in enumerate(tokens):
         first_seen.setdefault(term, index)
     topics = [

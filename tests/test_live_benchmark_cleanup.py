@@ -16,11 +16,19 @@ from backend.evaluation import benchmark
 
 
 class EmptyQuery:
-    def __init__(self, model, deleted_models, updated_models, update_values):
+    def __init__(
+        self,
+        model,
+        deleted_models,
+        updated_models,
+        update_values,
+        rows,
+    ):
         self.model = model
         self.deleted_models = deleted_models
         self.updated_models = updated_models
         self.update_values = update_values
+        self.rows = rows
 
     def join(self, *args, **kwargs):
         return self
@@ -35,7 +43,7 @@ class EmptyQuery:
         return self
 
     def all(self):
-        return []
+        return self.rows
 
     def count(self):
         return 0
@@ -56,13 +64,24 @@ class EmptyDB:
         self.updated_models = []
         self.update_values = []
         self.committed = False
+        self.document = SimpleNamespace(
+            id=17,
+            storage_key="organizations/17/17/sample.pdf",
+        )
 
     def query(self, model):
+        if model is Document:
+            rows = [self.document]
+        elif model is DocumentProcessingGeneration.id:
+            rows = [SimpleNamespace(id="generation-17")]
+        else:
+            rows = []
         return EmptyQuery(
             model,
             self.deleted_models,
             self.updated_models,
             self.update_values,
+            rows,
         )
 
     def expire_all(self):
@@ -79,6 +98,7 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
     db = EmptyDB()
     deleted_points = []
     invalidated = []
+    cleanup_jobs = []
 
     class FakeQdrant:
         def __init__(self):
@@ -101,6 +121,15 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
 
     monkeypatch.setattr(
         benchmark,
+        "enqueue_document_cleanup_job",
+        lambda db, document_id, organization_id, generation_ids, storage_key: (
+            cleanup_jobs.append(
+                (document_id, organization_id, generation_ids, storage_key)
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        benchmark,
         "invalidate_bm25_index",
         lambda organization_id: invalidated.append(("bm25", organization_id)),
     )
@@ -119,6 +148,14 @@ def test_live_benchmark_cleanup_removes_generation_artifacts_and_scoped_rows(
     )
 
     assert db.committed is True
+    assert cleanup_jobs == [
+        (
+            17,
+            17,
+            ["generation-17"],
+            "organizations/17/17/sample.pdf",
+        )
+    ]
     assert Document in db.updated_models
     assert DocumentProcessingGeneration in db.updated_models
     assert db.update_values[0][Document.status] == "failed"

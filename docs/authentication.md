@@ -40,6 +40,9 @@ authorization. This document explains both, in plain terms.
 - `get_current_user` returns a uniform **401** "Invalid authentication
   credentials" for every failure mode (expired, malformed, missing/non-integer
   subject, unknown user) so errors do not leak which part failed.
+- Access JWTs do not currently include a `jti` and are not denylisted. Logout
+  revokes the supplied refresh token only; an already-issued access token
+  remains valid until its expiry (30 minutes by default).
 
 ## Refresh tokens
 

@@ -5,6 +5,7 @@ from backend.core.config import settings
 
 engine = create_engine(
     settings.resolved_database_url,
+    pool_pre_ping=True,
 )
 
 SessionLocal = sessionmaker(

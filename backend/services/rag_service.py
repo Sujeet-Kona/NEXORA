@@ -99,7 +99,7 @@ class RAGResponse:
     usage: LLMUsage | None
 
 
-def answer_question(*, db: Session, organization_id: int, question: str, embedding_service: EmbeddingService, qdrant_repository: QdrantRepository, llm_client: LLMClient, retrieval_limit: int = 5, document_ids: list[int] | None = None, retrieve_fn: Callable | None = None) -> RAGResponse:
+def answer_question(*, db: Session, organization_id: int, question: str, embedding_service: EmbeddingService, qdrant_repository: QdrantRepository, llm_client: LLMClient, retrieval_limit: int = 5, document_ids: list[int] | None = None, retrieve_fn: Callable | None = None, before_generation: Callable[[], None] | None = None) -> RAGResponse:
     if not question.strip():
         raise ValueError("Question cannot be empty")
 
@@ -109,6 +109,9 @@ def answer_question(*, db: Session, organization_id: int, question: str, embeddi
     chunks = _retrieve_chunks(db=db, organization_id=organization_id, query=normalized_question, embedding_service=embedding_service, qdrant_repository=qdrant_repository, limit=retrieval_limit, document_ids=document_ids, retrieve_fn=retrieve_fn)
     retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
 
+    if usable_chunks(chunks) and before_generation is not None:
+        before_generation()
+
     generation_start = time.perf_counter()
     generated = generate_answer(question=normalized_question, chunks=chunks, llm_client=llm_client)
     generation_ms = (time.perf_counter() - generation_start) * 1000
@@ -117,7 +120,7 @@ def answer_question(*, db: Session, organization_id: int, question: str, embeddi
     return RAGResponse(answer=generated.answer, sources=generated.sources, timing=RAGTiming(retrieval_ms=retrieval_ms, generation_ms=generation_ms, ttft_ms=None, total_ms=total_ms), usage=llm_client.last_usage)
 
 
-def stream_answer_question(*, db: Session, organization_id: int, question: str, embedding_service: EmbeddingService, qdrant_repository: QdrantRepository, llm_client: LLMClient, retrieval_limit: int = 5, document_ids: list[int] | None = None, retrieve_fn: Callable | None = None) -> Iterator[dict]:
+def stream_answer_question(*, db: Session, organization_id: int, question: str, embedding_service: EmbeddingService, qdrant_repository: QdrantRepository, llm_client: LLMClient, retrieval_limit: int = 5, document_ids: list[int] | None = None, retrieve_fn: Callable | None = None, before_generation: Callable[[], None] | None = None) -> Iterator[dict]:
     if not question.strip():
         raise ValueError("Question cannot be empty")
 
@@ -125,6 +128,11 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
     retrieval_start = time.perf_counter()
     chunks = _retrieve_chunks(db=db, organization_id=organization_id, query=question.strip(), embedding_service=embedding_service, qdrant_repository=qdrant_repository, limit=retrieval_limit, document_ids=document_ids, retrieve_fn=retrieve_fn)
     retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
+
+    # Run quota checks before constructing StreamingResponse so a limit error
+    # remains an ordinary HTTP response rather than an error inside an open SSE stream.
+    if usable_chunks(chunks) and before_generation is not None:
+        before_generation()
 
     return _stream_events(question=question, chunks=chunks, llm_client=llm_client, start=start, retrieval_ms=retrieval_ms)
 

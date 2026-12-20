@@ -96,9 +96,9 @@ PDF or DOCX, and magic bytes must match (`%PDF-` / `PK`). See
 | POST | `/api/v1/organizations/{id}/query` | org member | `RAGQueryRequest` | `200` `RAGQueryResponse` |
 | POST | `/api/v1/organizations/{id}/query/stream` | org member | `RAGQueryRequest` | SSE stream |
 
-`RAGQueryRequest`: `{ question (min length 1), document_ids?: list[int] }`.
-`document_ids` is optional; if present it must be non-empty (an empty list →
-**422**).
+`RAGQueryRequest`: `{ question (1–2000 non-whitespace characters), document_ids?: list[int] }`.
+Whitespace-only questions are trimmed/rejected with **422**. `document_ids` is
+optional; if present it must be non-empty (an empty list → **422**).
 
 `RAGQueryResponse`: `{ answer, sources: [ { citation_index, chunk_id,
 document_id, document_name, chunk_index, score, page_start, page_end } ] }`.
@@ -133,7 +133,7 @@ header. Domain errors map to specific statuses:
 | 422 | Pydantic validation (e.g. empty `document_ids`) |
 | 429 | Too many login attempts (`Retry-After` header set) |
 | 500 | Internal error (static "Internal server error"), LLM not configured |
-| 503 | Document deletion failed, LLM provider request failed |
+| 503 | Document deletion failed, LLM provider request failed, vector store temporarily unavailable |
 
 Generic 500s never leak stack traces or internals — only a static message and
 the request id.

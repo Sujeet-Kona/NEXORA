@@ -143,7 +143,9 @@ jobs:
         run: alembic upgrade head
 
       - name: Dependency security audit
-        run: pip-audit -r requirements.txt
+        # requirements-dev.txt includes the production requirements and resolves
+        # the complete runtime + test dependency graph, including transitives.
+        run: pip-audit -r requirements-dev.txt
 
       - name: Byte-compile backend
         run: python -m compileall -q backend

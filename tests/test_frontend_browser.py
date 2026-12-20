@@ -162,6 +162,11 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
         try:
             page.goto(frontend_server, wait_until="domcontentloaded")
             assert page.locator("script[src='/static/app.js']").count() == 1
+            assert page.locator("#password").evaluate("element => element.minLength") == 1
+            page.locator("#auth-switch").click()
+            assert page.locator("#password").evaluate("element => element.minLength") == 8
+            page.locator("#auth-switch").click()
+            assert page.locator("#password").evaluate("element => element.minLength") == 1
             page.get_by_label("Email address").fill("browser@example.com")
             page.get_by_label("Password").fill("StrongPass123!")
             page.get_by_role("button", name="Continue").click()

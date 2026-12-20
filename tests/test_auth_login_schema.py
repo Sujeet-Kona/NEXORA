@@ -25,6 +25,14 @@ def test_login_request_rejects_invalid_email():
         )
 
 
+def test_login_request_accepts_one_character_password():
+    request = AuthLoginRequest(
+        email="alice@example.com",
+        password="x",
+    )
+    assert request.password == "x"
+
+
 def test_login_request_rejects_empty_password():
     with pytest.raises(ValidationError):
         AuthLoginRequest(

@@ -11,7 +11,7 @@ in NEXORA today, with where each lives in the code.
 | Login timing | Constant-time (always one Argon2 verify, dummy hash for unknown users) | Implemented |
 | Brute force | Per-email in-process throttle → 429 + `Retry-After` | Implemented |
 | Expensive endpoints | Bounded per-user/org upload and RAG throttles; OpenRouter daily guard | Implemented, process-local |
-| Access tokens | JWT HS256, `exp` required, 30-min default | Implemented |
+| Access tokens | JWT HS256, `exp` required, 30-min default; no `jti` denylist | Implemented, short-lived |
 | Refresh tokens | Random 32-byte, stored as SHA-256, rotated + revocable, 30-day default | Implemented |
 | JWT secret strength | Prod startup rejects <32 chars or known-weak secrets | Implemented |
 | CORS | Disabled unless configured; wildcard rejected in production | Implemented |
@@ -39,9 +39,12 @@ in NEXORA today, with where each lives in the code.
 ## Tokens
 
 - Access tokens are JWTs signed with `JWT_SECRET_KEY` (HS256). Decoding
-  **requires** an `exp` claim.
+  **requires** an `exp` claim. They do not currently carry a `jti` and there is
+  no access-token denylist; an issued access token remains valid until expiry
+  (30 minutes by default), even after logout.
 - Refresh tokens are `secrets.token_urlsafe(32)`; only the **SHA-256 hash** is
-  stored. Refresh **rotates** (old revoked, new issued); logout revokes.
+  stored. Refresh **rotates** (old revoked, new issued); logout revokes the
+  presented refresh token. Refresh-token family-wide revocation is not implemented.
 - `get_current_user` returns the same 401 message for every failure mode.
 
 ## Production configuration validation
@@ -130,18 +133,23 @@ See [multi-tenancy.md](multi-tenancy.md).
 
 ## Dependency risk
 
-- All dependencies are **pinned** to exact versions in `requirements.txt`
-  (36 lines). CI installs from this file, so builds are reproducible.
+- Direct production requirements are pinned in `requirements.txt`; transitive
+  packages are resolved by pip from those constraints at install time.
 - `torch` is a transitive dependency of `sentence-transformers` (not pinned
-  directly).
-- No known unused heavyweight frameworks (LangChain core / LangGraph were
-  removed; Redis/Celery are not used).
-- CI runs `pip-audit -r requirements.txt` on every workflow run, covering the
-  pinned production requirements. This is a dependency advisory check, not a
-  complete application security assessment or a substitute for reviewing
-  transitive/runtime images and deployment configuration. Re-run the audit
-  before releases and review any newly disclosed advisories (see
-  [deployment-readiness.md](deployment-readiness.md)).
+  directly). No known unused heavyweight frameworks (LangChain core / LangGraph
+  were removed; Redis/Celery are not used).
+- CI runs `pip-audit -r requirements-dev.txt`, which includes the production
+  requirements and resolves the runtime plus test dependency graph, including
+  transitive packages. It checks Python package advisories; it does not audit
+  OS packages in the container base image or replace deployment review.
+
+## Browser security headers
+
+The API applies a Content Security Policy, `X-Frame-Options: DENY`,
+`X-Content-Type-Options: nosniff`, a strict referrer policy, and a restrictive
+Permissions Policy to responses. The CSP permits the Google Fonts stylesheet
+and font host used by the frontend; inline styles remain allowed for the
+frontend's runtime layout effects. Scripts are restricted to same-origin.
 
 ## Known limitations (honest)
 

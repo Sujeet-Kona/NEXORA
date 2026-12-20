@@ -412,7 +412,7 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
         )
 
     retrieval_start = time.perf_counter()
-    parts, chunks = _retrieve_question_parts(
+    parts, chunks, evidence_by_part = _retrieve_question_parts(
         db=db, organization_id=organization_id, question=original_question,
         embedding_service=embedding_service, qdrant_repository=qdrant_repository,
         retrieval_limit=retrieval_limit, document_ids=document_ids,

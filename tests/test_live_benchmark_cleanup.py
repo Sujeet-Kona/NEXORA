@@ -1,17 +1,6 @@
 from types import SimpleNamespace
 
-from backend.db.models import (
-    AuditLog,
-    Document,
-    DocumentChunk,
-    DocumentCleanupJob,
-    DocumentGenerationChunk,
-    DocumentGenerationWriteIntent,
-    DocumentProcessingGeneration,
-    Organization,
-    OrganizationMembership,
-    User,
-)
+from backend.db.models import Document, DocumentProcessingGeneration
 from backend.evaluation import benchmark
 
 

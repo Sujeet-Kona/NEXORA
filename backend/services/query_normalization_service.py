@@ -1,12 +1,16 @@
 """Conservative, tenant-scoped spelling correction for retrieval queries.
 
-Only terms present in the caller's searchable document corpus can be used as
-correction targets. This keeps the normalizer offline and prevents one tenant's
-vocabulary from influencing another tenant's query processing.
+The vocabulary cache stores only detached terms and is invalidated after
+searchable document state changes. Cache keys include tenant and document
+scope; entries are bounded and expire to limit stale state in long-lived
+single-process deployments.
 """
 
+from collections import OrderedDict
 from difflib import SequenceMatcher, get_close_matches
 import re
+from threading import RLock
+import time
 
 from sqlalchemy.orm import Session
 
@@ -21,6 +25,8 @@ from backend.repositories.document_generation_repository import (
 _TOKEN_PATTERN = re.compile(r"\b[\w'-]+\b", re.UNICODE)
 _WORD_PATTERN = re.compile(r"\w+", re.UNICODE)
 _MIN_SIMILARITY = 0.84
+_CACHE_TTL_SECONDS = 30.0
+_MAX_CACHED_VOCABULARIES = 64
 _PROTECTED_QUERY_WORDS = {
     "a", "about", "an", "and", "are", "as", "at", "be", "can",
     "compare", "could", "describe", "did", "do", "does", "explain",
@@ -32,6 +38,13 @@ _PROTECTED_QUERY_WORDS = {
     "who", "why", "with", "would", "you", "your",
 }
 
+_vocabulary_cache: OrderedDict[
+    tuple[int, tuple[int, ...] | None],
+    tuple[float, frozenset[str]],
+] = OrderedDict()
+_cache_epochs: dict[int, int] = {}
+_cache_lock = RLock()
+
 
 def _tokens(text: str) -> set[str]:
     return {
@@ -41,7 +54,27 @@ def _tokens(text: str) -> set[str]:
     }
 
 
-def normalize_query(query: str, vocabulary: set[str]) -> str:
+def _is_single_adjacent_transposition(source: str, target: str) -> bool:
+    if len(source) != len(target):
+        return False
+
+    mismatches = [
+        index
+        for index, (left, right) in enumerate(zip(source, target))
+        if left != right
+    ]
+    if len(mismatches) != 2:
+        return False
+
+    first, second = mismatches
+    return (
+        second == first + 1
+        and source[first] == target[second]
+        and source[second] == target[first]
+    )
+
+
+def normalize_query(query: str, vocabulary: set[str] | frozenset[str]) -> str:
     """Correct clear misspellings using only the supplied corpus vocabulary."""
     if not query or not vocabulary:
         return query
@@ -55,37 +88,51 @@ def normalize_query(query: str, vocabulary: set[str]) -> str:
             not token.isalpha()
             or token in normalized_vocabulary
             or token in _PROTECTED_QUERY_WORDS
-            or (original.isupper() and len(original) <= 6)
+            or (original.isupper() and len(original) > 1)
             or (len(original) > 1 and original[1:] != original[1:].lower())
         ):
             return original
 
-        # Repeated-key errors are common in natural typing ("transformerrrr").
-        collapsed = re.sub(r"(.)\1{2,}", r"\1", token)
-        if collapsed in normalized_vocabulary:
+        repeated_runs = list(re.finditer(r"(.)\1+", token))
+        collapsed = re.sub(r"(.)\1+", r"\1", token)
+        if (
+            collapsed in normalized_vocabulary
+            and (
+                len(repeated_runs) >= 2
+                or any(len(run.group(0)) >= 3 for run in repeated_runs)
+            )
+        ):
             replacement = collapsed
         else:
-            # Do not guess at long identifiers, numbers, or very short terms.
-            if len(token) < 3 or any(char.isdigit() for char in token):
+            if len(token) < 3:
                 return original
             candidates = get_close_matches(
                 token,
                 normalized_vocabulary,
                 n=2,
-                cutoff=_MIN_SIMILARITY,
+                cutoff=0.80,
             )
             if not candidates:
                 return original
+
             replacement = candidates[0]
+            first_score = SequenceMatcher(None, token, replacement).ratio()
+            is_transposition = _is_single_adjacent_transposition(
+                token,
+                replacement,
+            )
+            if first_score < _MIN_SIMILARITY and not is_transposition:
+                return original
+
             if len(candidates) > 1:
-                first_score = SequenceMatcher(None, token, candidates[0]).ratio()
-                second_score = SequenceMatcher(None, token, candidates[1]).ratio()
-                # Ambiguous corrections are more harmful than a missed typo.
+                second_score = SequenceMatcher(
+                    None,
+                    token,
+                    candidates[1],
+                ).ratio()
                 if first_score - second_score < 0.04:
                     return original
 
-        if original.isupper():
-            return replacement.upper()
         if original[:1].isupper():
             return replacement.capitalize()
         return replacement
@@ -93,14 +140,24 @@ def normalize_query(query: str, vocabulary: set[str]) -> str:
     return _TOKEN_PATTERN.sub(replace_token, query)
 
 
-def normalize_query_for_tenant(
+def invalidate_query_vocabulary(organization_id: int) -> None:
+    """Invalidate all cached vocabulary scopes for one organization."""
+    with _cache_lock:
+        _cache_epochs[organization_id] = _cache_epochs.get(organization_id, 0) + 1
+        stale_keys = [
+            key for key in _vocabulary_cache
+            if key[0] == organization_id
+        ]
+        for key in stale_keys:
+            _vocabulary_cache.pop(key, None)
+
+
+def _load_tenant_vocabulary(
     *,
     db: Session,
     organization_id: int,
-    query: str,
-    document_ids: list[int] | None = None,
-) -> str:
-    """Build a vocabulary from this tenant's currently searchable documents."""
+    document_ids: list[int] | None,
+) -> frozenset[str]:
     active_chunks = get_active_generation_chunks(
         db=db,
         organization_id=organization_id,
@@ -112,7 +169,7 @@ def normalize_query_for_tenant(
         document_ids=document_ids,
     )
 
-    vocabulary = set()
+    vocabulary: set[str] = set()
     for chunk in active_chunks:
         vocabulary.update(_tokens(chunk.text))
 
@@ -125,5 +182,53 @@ def normalize_query_for_tenant(
         for chunk in legacy_chunks:
             if chunk.document_id in allowed_legacy_ids:
                 vocabulary.update(_tokens(chunk.text))
+
+    return frozenset(vocabulary)
+
+
+def normalize_query_for_tenant(
+    *,
+    db: Session,
+    organization_id: int,
+    query: str,
+    document_ids: list[int] | None = None,
+) -> str:
+    """Normalize against searchable tenant vocabulary with bounded caching."""
+    if not query or not query.strip() or document_ids == []:
+        return query
+
+    document_scope = (
+        None
+        if document_ids is None
+        else tuple(sorted(set(document_ids)))
+    )
+    cache_key = (organization_id, document_scope)
+    now = time.monotonic()
+
+    with _cache_lock:
+        cached = _vocabulary_cache.get(cache_key)
+        if cached is not None and now - cached[0] < _CACHE_TTL_SECONDS:
+            _vocabulary_cache.move_to_end(cache_key)
+            return normalize_query(query, cached[1])
+        if cached is not None:
+            _vocabulary_cache.pop(cache_key, None)
+        epoch = _cache_epochs.get(organization_id, 0)
+
+    vocabulary = _load_tenant_vocabulary(
+        db=db,
+        organization_id=organization_id,
+        document_ids=document_ids,
+    )
+
+    with _cache_lock:
+        if _cache_epochs.get(organization_id, 0) == epoch:
+            current = _vocabulary_cache.get(cache_key)
+            if current is not None and time.monotonic() - current[0] < _CACHE_TTL_SECONDS:
+                vocabulary = current[1]
+            else:
+                _vocabulary_cache[cache_key] = (time.monotonic(), vocabulary)
+                _vocabulary_cache.move_to_end(cache_key)
+                while len(_vocabulary_cache) > _MAX_CACHED_VOCABULARIES:
+                    _vocabulary_cache.popitem(last=False)
 
     return normalize_query(query, vocabulary)

@@ -299,7 +299,8 @@ def run_overlap_sweep() -> None:
     print(
         f"{'overlap':<12}{'chunks':>10}"
         f"{'Recall@1':>12}{'Recall@5':>12}"
-        f"{'Recall@10':>12}{'Prec@10':>12}{'MRR':>10}"
+        f"{'Recall@10':>12}{'Prec@10':>12}"
+        f"{'nDCG@10':>12}{'MRR':>10}"
     )
     for result in results:
         overlap = result["name"].removeprefix("overlap_")
@@ -309,6 +310,7 @@ def run_overlap_sweep() -> None:
             f"{result['recall_5']:>12.4f}"
             f"{result['recall_10']:>12.4f}"
             f"{result['precision_10']:>12.4f}"
+            f"{result['ndcg_10']:>12.4f}"
             f"{result['mrr']:>10.4f}"
         )
 

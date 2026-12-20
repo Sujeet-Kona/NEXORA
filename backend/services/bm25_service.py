@@ -168,26 +168,28 @@ def get_active_generation_bm25_index(
     if not chunks:
         return BM25Index([])
 
-    signature = tuple(
-        sorted(
-            (
-                int(chunk.document_id),
-                str(chunk.generation_id),
-                int(chunk.id),
-            )
-            for chunk in chunks
-        )
-    )
     cacheable = (
         len(chunks) <= _MAX_ACTIVE_INDEX_CHUNKS
         and sum(len(chunk.text) for chunk in chunks)
         <= _MAX_ACTIVE_INDEX_CHARACTERS
         and all(getattr(chunk, "generation_id", None) for chunk in chunks)
     )
+    key = None
+    if cacheable:
+        signature = tuple(
+            sorted(
+                (
+                    int(chunk.document_id),
+                    str(chunk.generation_id),
+                    int(chunk.id),
+                )
+                for chunk in chunks
+            )
+        )
+        key = (organization_id, signature)
 
-    key = (organization_id, signature)
     with _lock:
-        if cacheable:
+        if cacheable and key is not None:
             cached = _active_cache.get(key)
             if cached is not None:
                 _active_cache.move_to_end(key)
@@ -207,7 +209,7 @@ def get_active_generation_bm25_index(
             for chunk in chunks
         ]
         index = BM25Index(detached_chunks)
-        if cacheable:
+        if cacheable and key is not None:
             _active_cache[key] = index
             while len(_active_cache) > _MAX_ACTIVE_CACHED_INDEXES:
                 _active_cache.popitem(last=False)

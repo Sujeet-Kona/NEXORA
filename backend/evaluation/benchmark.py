@@ -37,7 +37,6 @@ from backend.db.models import (
     DocumentProcessingGeneration,
     DocumentStatus,
     Organization,
-    OrganizationMembership,
     User,
 )
 from backend.evaluation.dataset import (

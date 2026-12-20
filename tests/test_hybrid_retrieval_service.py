@@ -646,3 +646,50 @@ def test_hybrid_retrieval_logs_stage_counts_without_query_or_passage_text(
     assert "private query phrase" not in caplog.text
     assert "private source passage" not in caplog.text
     assert "9876" not in caplog.text
+
+
+def test_default_active_retrievers_share_one_generation_snapshot(monkeypatch):
+    import backend.services.hybrid_retrieval_service as service
+    from backend.services.retrievers import (
+        ActiveGenerationDenseRetriever,
+        ActiveGenerationLexicalRetriever,
+    )
+
+    snapshot = [object()]
+    snapshot_calls = []
+    received_snapshots = []
+
+    def get_snapshot(**kwargs):
+        snapshot_calls.append(kwargs)
+        return snapshot
+
+    def dense_retrieve(self, **kwargs):
+        received_snapshots.append(kwargs["active_chunks"])
+        return [make_chunk(1, "dense result")]
+
+    def lexical_retrieve(self, **kwargs):
+        received_snapshots.append(kwargs["active_chunks"])
+        return [make_chunk(2, "lexical result")]
+
+    class StubReranker:
+        def rerank(self, query, chunks):
+            return chunks
+
+    monkeypatch.setattr(service, "get_active_generation_chunks", get_snapshot)
+    monkeypatch.setattr(ActiveGenerationDenseRetriever, "retrieve", dense_retrieve)
+    monkeypatch.setattr(ActiveGenerationLexicalRetriever, "retrieve", lexical_retrieve)
+    monkeypatch.setattr(service, "get_reranker", lambda: StubReranker())
+
+    results = service.hybrid_retrieve_chunks(
+        db=object(),
+        organization_id=17,
+        query="annual leave",
+        embedding_service=object(),
+        qdrant_repository=object(),
+        use_active_generations=True,
+    )
+
+    assert len(snapshot_calls) == 1
+    assert snapshot_calls[0]["organization_id"] == 17
+    assert received_snapshots == [snapshot, snapshot]
+    assert len(results) == 2

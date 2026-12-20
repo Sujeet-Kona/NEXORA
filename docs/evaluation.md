@@ -102,6 +102,25 @@ The historical live result was:
 Those numbers came from the earlier corpus and are intentionally separated from
 the current 60-question evaluation.
 
+## Chunk-overlap experiment
+
+The chunk-overlap sweep keeps the chunk size fixed at the production default
+(3,000 characters), uses the same labelled questions and source documents for
+each run, and compares overlap values of 0, 150, 300, 400, and 600 characters.
+It reports chunk count, Recall@1/5/10, Precision@10, and MRR for BM25.
+
+Run it with:
+
+```bash
+.venv/bin/python -m backend.evaluation.benchmark --overlap-sweep
+```
+
+This is an offline lexical-retrieval experiment. It does not establish the
+best overlap for dense retrieval, reranking, answer quality, citation support,
+or unseen documents. Those require the generation-managed live evaluation and
+a separately held-out document/question set. Do not select a production
+configuration from this sweep alone.
+
 ## Reproducing
 
 ```bash

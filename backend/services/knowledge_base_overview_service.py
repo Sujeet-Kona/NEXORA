@@ -96,7 +96,7 @@ def get_knowledge_base_overview_page(
 
 
 _OVERVIEW_STOPWORDS = frozenset(
-    "about across all are covered discuss document documents give have how "
+    "about across all are available covered discuss document documents do does give have how "
     "important information in is main me my of on uploaded what which contains contain particular topic to".split()
 )
 
@@ -104,6 +104,12 @@ _OVERVIEW_STOPWORDS = frozenset(
 def is_knowledge_base_overview_question(question: str) -> bool:
     """Recognize corpus/document inventory intent without catching normal facts."""
     normalized = re.sub(r"\s+", " ", question.lower()).strip()
+    if re.search(
+        r"\bwhat information (?:is )?(?:available|contained|included) "
+        r"(?:in|about)\b",
+        normalized,
+    ):
+        return True
     signals = (
         "my knowledge base",
         "our knowledge base",
@@ -236,12 +242,27 @@ def get_knowledge_base_overview_evidence(
             ):
                 continue
             matching_documents += 1
+            # Deterministic hash-priority sampling avoids bias toward the
+            # earliest document IDs while keeping the generation context bounded.
+            priority = (item["document_id"] * 2654435761) & 0xFFFFFFFF
+            candidate = (
+                priority,
+                item["document_id"],
+                {**item, "summary": summary, "topics": topics},
+            )
             if len(selected) < max_documents:
-                selected.append({**item, "summary": summary, "topics": topics})
+                selected.append(candidate)
+                selected.sort(key=lambda value: (value[0], value[1]))
+            elif (priority, item["document_id"]) < (
+                selected[-1][0], selected[-1][1]
+            ):
+                selected[-1] = candidate
+                selected.sort(key=lambda value: (value[0], value[1]))
         offset += len(page["documents"])
         if not page["has_more"]:
             break
 
+    selected = [item for _priority, _document_id, item in selected]
     selected_ids = [item["document_id"] for item in selected]
     chunk_rows = []
     if selected_ids:
@@ -363,7 +384,7 @@ def get_knowledge_base_overview_evidence(
         "top_topics": [
             topic for topic, _count in topic_counts.most_common(20)
         ],
-        "matched_documents": len(evidence) if topic_query else matching_documents,
+        "matched_documents": matching_documents,
         "included_documents": len(evidence),
         "topic_query": topic_query,
     }

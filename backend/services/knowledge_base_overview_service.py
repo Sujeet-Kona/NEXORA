@@ -69,14 +69,10 @@ def get_knowledge_base_overview_page(
     ]
     return {
         "total_documents": total,
-        "ready_documents": counts.get(DocumentStatus.READY, 0)
-        + counts.get(DocumentStatus.READY.value, 0),
-        "processing_documents": counts.get(DocumentStatus.PROCESSING, 0)
-        + counts.get(DocumentStatus.PROCESSING.value, 0),
-        "failed_documents": counts.get(DocumentStatus.FAILED, 0)
-        + counts.get(DocumentStatus.FAILED.value, 0),
-        "pending_documents": counts.get(DocumentStatus.PENDING, 0)
-        + counts.get(DocumentStatus.PENDING.value, 0),
+        "ready_documents": counts.get(DocumentStatus.READY, 0),
+        "processing_documents": counts.get(DocumentStatus.PROCESSING, 0),
+        "failed_documents": counts.get(DocumentStatus.FAILED, 0),
+        "pending_documents": counts.get(DocumentStatus.PENDING, 0),
         "offset": offset,
         "limit": limit,
         "has_more": offset + len(documents) < total,

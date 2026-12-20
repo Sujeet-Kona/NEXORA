@@ -96,7 +96,7 @@ def get_knowledge_base_overview_page(
 
 _OVERVIEW_STOPWORDS = frozenset(
     "about across all are covered discuss document documents give have how "
-    "important information in is main me my of on uploaded what which contains contain".split()
+    "important information in is main me my of on uploaded what which contains contain particular topic".split()
 )
 
 

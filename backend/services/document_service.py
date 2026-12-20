@@ -50,6 +50,7 @@ from backend.repositories.document_lifecycle_repository import (
 )
 from backend.services.audit_service import record_audit_event
 from backend.services.bm25_service import invalidate_bm25_index
+from backend.services.query_normalization_service import invalidate_query_vocabulary
 from backend.services.storage import LocalStorage
 
 
@@ -442,6 +443,7 @@ def upload_document_version_service(
             )
 
     invalidate_bm25_index(organization_id)
+    invalidate_query_vocabulary(organization_id)
 
     record_audit_event(
         db,
@@ -594,6 +596,7 @@ def update_document_status_service(
     )
 
     invalidate_bm25_index(organization_id)
+    invalidate_query_vocabulary(organization_id)
 
     record_audit_event(
         db,
@@ -693,6 +696,7 @@ def delete_document_service(
         )
 
     invalidate_bm25_index(organization_id)
+    invalidate_query_vocabulary(organization_id)
 
     record_audit_event(
         db,

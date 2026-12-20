@@ -134,3 +134,6 @@ The dataset is small compared with a real enterprise corpus and contains clean
 labeled cases. Treat these results as a historical controlled engineering
 baseline, not a current runtime measurement or a general claim about retrieval
 quality.
+
+
+Cross-encoder inference is serialized within a process to bound concurrent model execution. The service validates score count and finiteness; initialization or inference failures return a sanitized `503` instead of an internal `500` or an unsafe unreranked fallback. The reranker does not silently bypass its evidence threshold when unavailable.

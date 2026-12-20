@@ -35,6 +35,7 @@ from backend.db.models import (
     DocumentGenerationChunk,
     DocumentGenerationWriteIntent,
     DocumentProcessingGeneration,
+    DocumentStatus,
     Organization,
     OrganizationMembership,
     User,
@@ -313,6 +314,23 @@ def cleanup_live_corpus(
     # Do not remove durable cleanup intents while a generation write may still
     # complete. Reconcile them first; if Qdrant remains unavailable, leave the
     # temporary organization and its retryable jobs intact for recovery.
+    # Fence any benchmark worker before waiting for external writes. Clearing
+    # the attempt token and lease makes later claims/renewals/upserts fail their
+    # SQL ownership checks, while active write intents remain available below.
+    db.query(Document).filter(
+        Document.organization_id == organization_id,
+    ).update(
+        {
+            Document.status: DocumentStatus.FAILED,
+            Document.failure_reason: "Benchmark cleanup in progress",
+            Document.processing_attempt_id: None,
+            Document.processing_lease_expires_at: None,
+            Document.active_generation_id: None,
+        },
+        synchronize_session=False,
+    )
+    db.commit()
+
     cleanup_deadline = time.monotonic() + max(
         60,
         settings.qdrant_request_timeout_seconds

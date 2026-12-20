@@ -304,6 +304,14 @@ def test_multi_question_decomposition_is_conservative_and_bounded():
     assert split_multi_question("Explain transformers clearly.") == [
         "Explain transformers clearly."
     ]
+    assert split_multi_question(
+        "What is the annual leave allowance, who is eligible and "
+        "how many days remain after using eight days?"
+    ) == [
+        "What is the annual leave allowance",
+        "who is eligible",
+        "how many days remain after using eight days?",
+    ]
     assert len(split_multi_question(
         "What is A, how does B work, why is C needed, "
         "compare D, and identify E?"

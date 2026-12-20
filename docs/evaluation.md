@@ -183,6 +183,13 @@ four clauses and retrieve each clause through the existing hybrid path.
 The current deterministic tests cover summary extraction, tenant-scoped
 pagination, legacy first-chunk fallback, stale-generation visibility,
 document inventory, topic-to-document discovery, and multi-part streaming.
+
+The bounded 12-document generation context uses deterministic hash-priority
+sampling across eligible document IDs rather than always selecting the earliest
+records. Corpus topic frequencies are aggregated across the paginated scan.
+This improves sample coverage but does not guarantee that every document's
+content appears in the generated prose; the endpoint's paginated inventory
+remains the complete metadata view.
 These tests do not establish semantic topic quality, complete corpus-summary
 coverage, answer completeness, or citation entailment.
 

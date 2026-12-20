@@ -580,7 +580,7 @@ def test_multi_question_keeps_evidence_from_different_documents():
     def retrieve(**kwargs):
         query = kwargs["query"]
         retrieved_queries.append(query)
-        if "RAG" in query:
+        if "fine-tuning" not in query.lower():
             return [make_chunk()]
         return [
             RetrievedChunk(

@@ -342,7 +342,19 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
             document_ids=document_ids,
         )
         retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
-        if before_generation is not None and chunks:
+        if not chunks:
+            answer = (
+                "Your knowledge base has no ready, extractable document summaries yet."
+                if metadata["total_documents"] == 0
+                else "I could not find sufficient active document-summary evidence for that knowledge-base question."
+            )
+            total_ms = (time.perf_counter() - start) * 1000
+            return _static_stream_events(
+                answer=answer,
+                retrieval_ms=retrieval_ms,
+                total_ms=total_ms,
+            )
+        if before_generation is not None:
             before_generation()
         return _stream_events(
             question=_overview_generation_question(original_question, metadata),

@@ -253,3 +253,96 @@ def test_overview_scans_multiple_pages_with_bounded_generation_context(db):
     assert len(evidence) == 12
     assert any(source.document_id > 12 for source in evidence)
     assert "shared-topic" in metadata["top_topics"]
+
+
+def test_topic_discovery_searches_all_active_chunks_and_ignores_stale_legacy_chunks(db):
+    from backend.db.models import (
+        DocumentChunk,
+        DocumentGenerationChunk,
+        Document,
+    )
+    from backend.services.knowledge_base_overview_service import (
+        get_knowledge_base_overview_evidence,
+    )
+
+    user, organization = _organization(db, "overview-deep-topic@example.com")
+    deep_document = create_document(
+        db=db,
+        organization_id=organization.id,
+        uploaded_by=user.id,
+        name="deep-topic.pdf",
+        storage_key="overview/deep-topic.pdf",
+        content_type="application/pdf",
+    )
+    stale_document = create_document(
+        db=db,
+        organization_id=organization.id,
+        uploaded_by=user.id,
+        name="stale-legacy.pdf",
+        storage_key="overview/stale-legacy.pdf",
+        content_type="application/pdf",
+    )
+    for document, generation_id in (
+        (deep_document, "deep-topic-active-generation"),
+        (stale_document, "stale-legacy-active-generation"),
+    ):
+        document.status = DocumentStatus.READY
+        document.active_generation_id = generation_id
+        db.add(DocumentProcessingGeneration(
+            id=generation_id,
+            document_id=document.id,
+            organization_id=organization.id,
+            attempt_id=f"attempt-{generation_id}",
+            status="active",
+            summary="The handbook explains organizational policies and operations.",
+            topics=["handbook", "organizational", "policies"],
+        ))
+    db.add_all([
+        DocumentGenerationChunk(
+            generation_id="deep-topic-active-generation",
+            document_id=deep_document.id,
+            organization_id=organization.id,
+            chunk_index=0,
+            page_start=1,
+            page_end=1,
+            text="The handbook explains organizational policies and operations.",
+        ),
+        DocumentGenerationChunk(
+            generation_id="deep-topic-active-generation",
+            document_id=deep_document.id,
+            organization_id=organization.id,
+            chunk_index=1,
+            page_start=2,
+            page_end=2,
+            text="Machine learning systems identify patterns in training data.",
+        ),
+        DocumentGenerationChunk(
+            generation_id="stale-legacy-active-generation",
+            document_id=stale_document.id,
+            organization_id=organization.id,
+            chunk_index=0,
+            page_start=1,
+            page_end=1,
+            text="The policy defines employee benefits and leave.",
+        ),
+        DocumentChunk(
+            document_id=stale_document.id,
+            organization_id=organization.id,
+            chunk_index=0,
+            page_start=1,
+            page_end=1,
+            text="Machine learning legacy content must not be cited.",
+        ),
+    ])
+    db.commit()
+
+    evidence, metadata = get_knowledge_base_overview_evidence(
+        db,
+        organization_id=organization.id,
+        question="What information is available about machine learning?",
+    )
+
+    assert metadata["matched_documents"] == 1
+    assert [source.document_id for source in evidence] == [deep_document.id]
+    assert evidence[0].chunk_index == 1
+    assert "Machine learning systems" in evidence[0].text

@@ -28,6 +28,7 @@ from backend.repositories.document_repository import (
     renew_document_processing_lease,
 )
 from backend.services.document_chunking import split_document
+from backend.services.document_overview_service import build_document_overview
 from backend.services.document_extraction import extract_document
 from backend.services.embedding_service import EmbeddingService
 from backend.repositories.qdrant_repository import QdrantRepository
@@ -138,11 +139,16 @@ def process_document_generation(
         if not _renew(db, document_id, attempt_id):
             return False
 
+        overview_summary, overview_topics = build_document_overview(
+            extracted.text,
+        )
         generation_id = create_staging_generation(
             db,
             document_id,
             organization_id,
             attempt_id,
+            summary=overview_summary,
+            topics=overview_topics,
         )
         if generation_id is None:
             db.rollback()

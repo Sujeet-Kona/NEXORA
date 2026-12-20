@@ -5,7 +5,6 @@ from collections import Counter
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from backend.services.document_overview_service import build_document_overview
 from backend.db.models import (
     Document,
     DocumentChunk,
@@ -13,6 +12,7 @@ from backend.db.models import (
     DocumentProcessingGeneration,
     DocumentStatus,
 )
+from backend.services.document_overview_service import build_document_overview
 
 
 def get_knowledge_base_overview_page(
@@ -319,7 +319,7 @@ def get_knowledge_base_overview_evidence(
                 page_start=row.page_start,
                 page_end=row.page_end,
                 document_name=row.name,
-                generation_id=getattr(row, 'generation_id', None),
+                generation_id=getattr(row, "generation_id", None),
             )
         )
 

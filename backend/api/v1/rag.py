@@ -24,6 +24,13 @@ from backend.services.request_throttle import (
 router = APIRouter(prefix="/organizations", tags=["rag"])
 
 
+def _enforce_openrouter_free_quota() -> None:
+    enforce_rate_limit(
+        openrouter_free_throttle,
+        "openrouter-free-account",
+    )
+
+
 def _build_sources(sources: Iterable[RetrievedChunk]) -> list[RAGSourceResponse]:
     return [RAGSourceResponse(citation_index=citation_index, chunk_id=source.chunk_id, document_id=source.document_id, document_name=source.document_name, chunk_index=source.chunk_index, score=source.score, page_start=source.page_start, page_end=source.page_end) for citation_index, source in enumerate(sources, start=1)]
 
@@ -58,9 +65,12 @@ def _build_usage(usage) -> RAGUsageResponse | None:
 @router.post("/{organization_id}/query", response_model=RAGQueryResponse)
 def query_knowledge_base(organization_id: int, request: RAGQueryRequest, _member: CurrentOrganizationMember, db: Session = Depends(get_db), embedding_service: EmbeddingService = Depends(get_embedding_service), qdrant_repository: QdrantRepository = Depends(get_qdrant_repository), llm_client: LLMClient = Depends(get_llm_client)):
     enforce_rate_limit(query_throttle, f"{organization_id}:{_member.id}")
-    before_generation = None
-    if settings.llm_provider == "openai" and "openrouter.ai" in (settings.openai_base_url or ""):
-        before_generation = lambda: enforce_rate_limit(openrouter_free_throttle, "openrouter-free-account")
+    before_generation = (
+        _enforce_openrouter_free_quota
+        if settings.llm_provider == "openai"
+        and "openrouter.ai" in (settings.openai_base_url or "")
+        else None
+    )
     result = answer_question(db=db, organization_id=organization_id, question=request.question, embedding_service=embedding_service, qdrant_repository=qdrant_repository, llm_client=llm_client, retrieval_limit=settings.retrieval_top_k, document_ids=request.document_ids, before_generation=before_generation)
     return RAGQueryResponse(answer=result.answer, sources=_build_sources(result.sources), timing=_build_timing(result.timing), usage=_build_usage(result.usage))
 

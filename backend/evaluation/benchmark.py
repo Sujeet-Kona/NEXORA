@@ -48,6 +48,7 @@ from backend.evaluation.dataset import (
     load_cases,
 )
 from backend.evaluation.metrics import (
+    ndcg_at_k,
     precision_at_k,
     recall_at_k,
     reciprocal_rank,
@@ -123,6 +124,11 @@ def evaluate_config(
             for gt, ranking in zip(ground_truths, rankings)
         )
         / case_count,
+        "ndcg_10": sum(
+            ndcg_at_k(gt, ranking, 10)
+            for gt, ranking in zip(ground_truths, rankings)
+        )
+        / case_count,
         "mrr": sum(
             reciprocal_rank(gt, ranking)
             for gt, ranking in zip(ground_truths, rankings)
@@ -139,6 +145,7 @@ def print_summary(results: list[dict]) -> None:
         f"{'Recall@5':>10}"
         f"{'Recall@10':>11}"
         f"{'Prec@10':>9}"
+        f"{'nDCG@10':>9}"
         f"{'MRR':>8}"
     )
 
@@ -149,6 +156,7 @@ def print_summary(results: list[dict]) -> None:
             f"{result['recall_5']:>10.4f}"
             f"{result['recall_10']:>11.4f}"
             f"{result['precision_10']:>9.4f}"
+            f"{result['ndcg_10']:>9.4f}"
             f"{result['mrr']:>8.4f}"
         )
 

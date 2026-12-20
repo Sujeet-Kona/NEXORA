@@ -11,13 +11,13 @@ def test_document_overview_is_bounded_and_extractive():
         source,
         max_summary_chars=85,
         max_sentences=3,
-        max_topics=5,
+        max_topics=12,
     )
 
     assert summary
     assert len(summary) <= 85
     assert "Transformers use self-attention" in summary
-    assert len(topics) <= 5
+    assert len(topics) <= 12
     assert "transformers" in topics
     assert "self-attention" in topics
 

@@ -143,6 +143,23 @@ def retrieve_active_generation_chunks(
     if not active_chunks:
         return []
 
+    allowed_document_ids = (
+        set(document_ids)
+        if document_ids is not None
+        else None
+    )
+    active_chunks = [
+        chunk
+        for chunk in active_chunks
+        if chunk.organization_id == organization_id
+        and (
+            allowed_document_ids is None
+            or chunk.document_id in allowed_document_ids
+        )
+    ]
+    if not active_chunks:
+        return []
+
     active_keys = {
         (chunk.generation_id, chunk.chunk_index): chunk
         for chunk in active_chunks

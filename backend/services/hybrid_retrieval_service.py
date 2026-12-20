@@ -304,7 +304,10 @@ def hybrid_retrieve_chunks(
             chunks=candidates,
         )
     except Exception as exc:
-        logger.exception("Cross-encoder reranking failed")
+        logger.error(
+            "Cross-encoder reranking failed",
+            extra={"error_type": type(exc).__name__},
+        )
         raise RerankingError(
             "Retrieval reranking temporarily unavailable"
         ) from exc

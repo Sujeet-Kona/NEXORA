@@ -563,6 +563,10 @@ def test_hybrid_defaults_to_active_generation_retrievers_when_enabled(
         "backend.services.hybrid_retrieval_service.ActiveGenerationLexicalRetriever",
         StubActiveLexical,
     )
+    monkeypatch.setattr(
+        "backend.services.hybrid_retrieval_service.get_active_generation_chunks",
+        lambda **kwargs: [],
+    )
 
     results = hybrid_retrieve_chunks(
         db=None,

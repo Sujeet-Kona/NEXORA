@@ -4,9 +4,9 @@
 **Working branch:** `feat/query-normalization`  
 **Stack base:** `feat/frontend-production-integration`  
 **Base SHA:** `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`  
-**Reviewed code head:** `4a2d7d112bfbc742576eb0413dc0adec789f6239`.  
+**Reviewed code head:** `3c552cef6dc3683ea81e1c09535ad02736621e5b`.  
 **Working PR:** [#31](https://github.com/Sujeet-Kona/NEXORA/pull/31), draft, open, unmerged  
-**Latest exact-head CI:** run [#783](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50664068672), passed on `4a2d7d112bfbc742576eb0413dc0adec789f6239`.
+**Latest exact-head CI:** NOT VERIFIED. No GitHub Actions workflow run or combined status was returned for `3c552cef6dc3683ea81e1c09535ad02736621e5b` (checked for `pull_request` and `push`). The previous run [#783](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50664068672) passed on older head `4a2d7d112bfbc742576eb0413dc0adec789f6239` and does not verify this head.
 
 This is a working engineering checkpoint, not a production-readiness sign-off. Statuses below describe evidence inspected so far and must be refreshed as work continues.
 

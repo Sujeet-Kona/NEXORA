@@ -133,3 +133,8 @@ than production data.
 - Local model latency is hardware-dependent and is not a production SLA.
 - No claim is made that reranking improves retrieval unless a measured
   benchmark demonstrates it.
+
+
+## Historical metric scope
+
+The previously published live benchmark table was produced using the legacy `DocumentChunk` ingestion and retrieval path. It is retained for historical comparison only and must not be interpreted as a measurement of the current generation-aware production RAG path. The corrected `--live` benchmark now ingests through `process_document_generation`, evaluates active-generation dense and BM25 retrieval, applies the same tenant-scoped query normalization as the RAG service, and runs the full hybrid path with `use_active_generations=True`. Re-run it after reindexing before publishing current production retrieval metrics.

@@ -7,6 +7,8 @@ from backend.evaluation.research_paper_cases import (
     PAPER_NEGATIVE_CASE_DATA,
 )
 from backend.services.document_chunking import (
+    DEFAULT_CHUNK_OVERLAP,
+    DEFAULT_CHUNK_SIZE,
     split_document,
 )
 from backend.services.document_extraction import (
@@ -356,8 +358,8 @@ def load_negative_cases() -> list[NegativeCase]:
 
 
 def build_corpus_chunks(
-    chunk_size: int = 3000,
-    chunk_overlap: int = 400,
+    chunk_size: int = DEFAULT_CHUNK_SIZE,
+    chunk_overlap: int = DEFAULT_CHUNK_OVERLAP,
 ) -> list[CorpusChunk]:
     chunks: list[CorpusChunk] = []
     chunk_id = 0

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend.db.models import (
     Document,
+    DocumentChunk,
     DocumentGenerationChunk,
     DocumentProcessingGeneration,
     DocumentStatus,
@@ -173,17 +174,62 @@ def get_knowledge_base_overview_evidence(
         ready_documents = page["ready_documents"]
         if not page["documents"]:
             break
+        page_ids = [item["document_id"] for item in page["documents"]]
+        fallback_text = {}
+        if page_ids:
+            legacy_rows = (
+                db.query(DocumentChunk.document_id, DocumentChunk.text)
+                .filter(
+                    DocumentChunk.organization_id == organization_id,
+                    DocumentChunk.document_id.in_(page_ids),
+                    DocumentChunk.chunk_index == 0,
+                )
+                .all()
+            )
+            fallback_text.update(
+                {row.document_id: row.text for row in legacy_rows}
+            )
+            active_rows = (
+                db.query(
+                    DocumentGenerationChunk.document_id,
+                    DocumentGenerationChunk.text,
+                )
+                .join(
+                    Document,
+                    (Document.id == DocumentGenerationChunk.document_id)
+                    & (Document.organization_id == DocumentGenerationChunk.organization_id)
+                    & (Document.active_generation_id == DocumentGenerationChunk.generation_id),
+                )
+                .filter(
+                    Document.organization_id == organization_id,
+                    Document.id.in_(page_ids),
+                    DocumentGenerationChunk.chunk_index == 0,
+                )
+                .all()
+            )
+            fallback_text.update(
+                {row.document_id: row.text for row in active_rows}
+            )
+        from backend.services.document_overview_service import build_document_overview
         for item in page["documents"]:
             topic_counts.update(item["topics"])
             if item["status"] != DocumentStatus.READY.value:
                 continue
-            searchable = " ".join([item["summary"] or "", *item["topics"]]).lower()
+            summary = item["summary"]
+            topics = item["topics"]
+            if not summary and item["document_id"] in fallback_text:
+                summary, fallback_topics = build_document_overview(
+                    fallback_text[item["document_id"]]
+                )
+                if not topics:
+                    topics = fallback_topics
+            searchable = " ".join([summary or "", *topics]).lower()
             if topic_query and (
                 not searchable or not all(term in searchable for term in terms)
             ):
                 continue
             if len(selected) < max_documents:
-                selected.append(item)
+                selected.append({**item, "summary": summary, "topics": topics})
         offset += len(page["documents"])
         if not page["has_more"]:
             break
@@ -217,6 +263,37 @@ def get_knowledge_base_overview_evidence(
             .all()
         )
     chunk_by_document = {row.document_id: row for row in chunk_rows}
+    missing_chunk_ids = [
+        document_id for document_id in selected_ids
+        if document_id not in chunk_by_document
+    ]
+    if missing_chunk_ids:
+        legacy_rows = (
+            db.query(
+                DocumentChunk.id,
+                DocumentChunk.document_id,
+                DocumentChunk.organization_id,
+                DocumentChunk.chunk_index,
+                DocumentChunk.page_start,
+                DocumentChunk.page_end,
+                DocumentChunk.text,
+                Document.name,
+            )
+            .join(
+                Document,
+                (Document.id == DocumentChunk.document_id)
+                & (Document.organization_id == DocumentChunk.organization_id),
+            )
+            .filter(
+                Document.organization_id == organization_id,
+                Document.id.in_(missing_chunk_ids),
+                DocumentChunk.chunk_index == 0,
+            )
+            .all()
+        )
+        chunk_by_document.update(
+            {row.document_id: row for row in legacy_rows}
+        )
 
     evidence = []
     for item in selected:
@@ -240,7 +317,7 @@ def get_knowledge_base_overview_evidence(
                 page_start=row.page_start,
                 page_end=row.page_end,
                 document_name=row.name,
-                generation_id=row.generation_id,
+                generation_id=getattr(row, 'generation_id', None),
             )
         )
 

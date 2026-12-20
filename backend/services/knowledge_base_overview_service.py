@@ -212,8 +212,6 @@ def get_knowledge_base_overview_evidence(
             )
         from backend.services.document_overview_service import build_document_overview
         for item in page["documents"]:
-            if item["status"] != DocumentStatus.READY.value:
-                continue
             summary = item["summary"]
             topics = item["topics"]
             if not summary and item["document_id"] in fallback_text:
@@ -222,6 +220,11 @@ def get_knowledge_base_overview_evidence(
                 )
                 if not topics:
                     topics = fallback_topics
+            if (
+                item["status"] != DocumentStatus.READY.value
+                and not summary
+            ):
+                continue
             topic_counts.update(topics)
             searchable = " ".join([summary or "", *topics]).lower()
             if topic_query and (

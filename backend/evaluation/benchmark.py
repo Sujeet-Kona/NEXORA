@@ -55,7 +55,9 @@ from backend.repositories.document_generation_repository import (
     get_active_generation_chunks,
 )
 from backend.repositories.document_lifecycle_repository import (
-    reconcile_document_cleanup_jobs,
+    CLEANUP_GENERATION_STATES,
+    enqueue_generation_cleanup_job,
+    process_document_cleanup_job,
 )
 from backend.repositories.document_repository import (
     create_document_pending,
@@ -317,14 +319,66 @@ def cleanup_live_corpus(
         + 30,
     )
     while True:
-        reconcile_document_cleanup_jobs(
-            db=db,
-            qdrant_repository=qdrant_repository,
-            storage=storage,
-            limit=100,
-        )
         db.expire_all()
         now = datetime.now(timezone.utc).replace(tzinfo=None)
+        orphaned_generations = (
+            db.query(DocumentProcessingGeneration)
+            .join(
+                Document,
+                Document.id == DocumentProcessingGeneration.document_id,
+            )
+            .filter(
+                DocumentProcessingGeneration.organization_id
+                == organization_id,
+                Document.organization_id == organization_id,
+                DocumentProcessingGeneration.status.in_(
+                    CLEANUP_GENERATION_STATES
+                ),
+                Document.active_generation_id.is_distinct_from(
+                    DocumentProcessingGeneration.id
+                ),
+            )
+            .all()
+        )
+        for generation in orphaned_generations:
+            enqueue_generation_cleanup_job(
+                db,
+                generation.id,
+                generation.document_id,
+                organization_id,
+            )
+        db.commit()
+
+        due_job_ids = [
+            row.id
+            for row in (
+                db.query(DocumentCleanupJob.id)
+                .filter(
+                    DocumentCleanupJob.organization_id == organization_id,
+                    DocumentCleanupJob.status != "completed",
+                    DocumentCleanupJob.next_attempt_at <= now,
+                    (
+                        DocumentCleanupJob.lease_expires_at.is_(None)
+                        | (DocumentCleanupJob.lease_expires_at <= now)
+                    ),
+                )
+                .order_by(
+                    DocumentCleanupJob.next_attempt_at.asc(),
+                    DocumentCleanupJob.created_at.asc(),
+                )
+                .limit(100)
+                .all()
+            )
+        ]
+        for job_id in due_job_ids:
+            process_document_cleanup_job(
+                db,
+                job_id,
+                qdrant_repository,
+                storage,
+            )
+
+        db.expire_all()
         pending_jobs = (
             db.query(DocumentCleanupJob)
             .filter(

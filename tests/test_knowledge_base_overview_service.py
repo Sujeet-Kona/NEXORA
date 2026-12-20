@@ -259,7 +259,6 @@ def test_topic_discovery_searches_all_active_chunks_and_ignores_stale_legacy_chu
     from backend.db.models import (
         DocumentChunk,
         DocumentGenerationChunk,
-        Document,
     )
     from backend.services.knowledge_base_overview_service import (
         get_knowledge_base_overview_evidence,

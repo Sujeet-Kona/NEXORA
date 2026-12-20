@@ -49,7 +49,7 @@ def split_multi_question(question: str, *, max_parts: int = 4) -> list[str]:
         flags=re.IGNORECASE,
     )
     if len(parts) == 1:
-        parts = re.split(r";\\s*", normalized)
+        parts = re.split(r";\s*", normalized)
     if len(parts) == 1:
         parts = _MULTI_PART_CLAUSE.split(normalized)
     parts = [

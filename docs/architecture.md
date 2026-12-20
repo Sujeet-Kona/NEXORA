@@ -208,8 +208,10 @@ semicolon, and recognized conjunction clauses, with a maximum of four parts.
 Each part is retrieved separately through the existing hybrid retrieval path,
 including tenant-scoped normalization, dense and BM25 retrieval, RRF, and
 reranking. Results are deduplicated before one grounded generation call. The
-original request and decomposed parts are both preserved in the generation
-prompt. Streaming and non-streaming paths use the same decomposition/retrieval
+retrieved passage indexes are mapped back to each subquestion and included in
+the generation prompt, so unsupported parts are explicitly marked when no
+passage was retrieved. The original request and decomposed parts are both
+preserved in the generation prompt. Streaming and non-streaming paths use the same decomposition/retrieval
 logic and existing citation filtering.
 
 The decomposition is heuristic, not a semantic planner. It does not yet

@@ -67,6 +67,11 @@ def test_reprocessing_clears_previous_failure_reason(
         "backend.services.document_processing_service.index_document_chunks",
         lambda **kwargs: None,
     )
+    invalidated_organizations = []
+    monkeypatch.setattr(
+        "backend.services.document_processing_service.invalidate_query_vocabulary",
+        invalidated_organizations.append,
+    )
 
     embedding = Mock()
     qdrant = Mock()
@@ -82,3 +87,4 @@ def test_reprocessing_clears_previous_failure_reason(
 
     assert document.status == DocumentStatus.READY
     assert document.failure_reason is None
+    assert invalidated_organizations == [organization.id]

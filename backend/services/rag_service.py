@@ -171,6 +171,28 @@ class RAGResponse:
 
 
 
+
+
+def _static_stream_events(
+    *,
+    answer: str,
+    retrieval_ms: float,
+    total_ms: float,
+) -> Iterator[dict]:
+    yield {"type": "token", "delta": answer}
+    yield {
+        "type": "done",
+        "answer": answer,
+        "sources": [],
+        "timing": {
+            "retrieval_ms": retrieval_ms,
+            "generation_ms": 0.0,
+            "ttft_ms": total_ms,
+            "total_ms": total_ms,
+        },
+        "usage": None,
+    }
+
 def _overview_inventory_answer(
     db: Session,
     organization_id: int,
@@ -302,20 +324,11 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
             answer = _overview_inventory_answer(db, organization_id, document_ids)
             retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
             total_ms = (time.perf_counter() - start) * 1000
-            yield {"type": "token", "delta": answer}
-            yield {
-                "type": "done",
-                "answer": answer,
-                "sources": [],
-                "timing": {
-                    "retrieval_ms": retrieval_ms,
-                    "generation_ms": 0.0,
-                    "ttft_ms": total_ms,
-                    "total_ms": total_ms,
-                },
-                "usage": None,
-            }
-            return
+            return _static_stream_events(
+                answer=answer,
+                retrieval_ms=retrieval_ms,
+                total_ms=total_ms,
+            )
         chunks, metadata = get_knowledge_base_overview_evidence(
             db,
             organization_id=organization_id,
@@ -325,14 +338,13 @@ def stream_answer_question(*, db: Session, organization_id: int, question: str, 
         retrieval_ms = (time.perf_counter() - retrieval_start) * 1000
         if before_generation is not None and chunks:
             before_generation()
-        yield from _stream_events(
+        return _stream_events(
             question=_overview_generation_question(original_question, metadata),
             chunks=chunks,
             llm_client=llm_client,
             start=start,
             retrieval_ms=retrieval_ms,
         )
-        return
 
     retrieval_start = time.perf_counter()
     parts, chunks = _retrieve_question_parts(

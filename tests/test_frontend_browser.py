@@ -240,6 +240,11 @@ def test_browser_login_workspace_upload_streamed_answer_and_citation(
             page.get_by_text("Your knowledge, connected.").wait_for()
             assert page.locator("#sources").locator(".source-card").count() == 0
 
+            page.set_viewport_size({"width": 900, "height": 900})
+            assert page.evaluate(
+                "document.documentElement.scrollWidth <= window.innerWidth"
+            )
+
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.locator("#org-select").is_visible()
             assert page.get_by_role("button", name="Ask NEXORA").is_visible()

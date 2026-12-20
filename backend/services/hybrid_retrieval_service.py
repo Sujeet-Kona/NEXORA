@@ -244,6 +244,7 @@ def hybrid_retrieve_chunks(
         )
         rerank_limit = final_limit
 
+    started_at = time.perf_counter()
     active_generation_chunks = None
     if use_default_active_generation_retrievers:
         # Both default active-generation retrievers must use the same SQL
@@ -255,7 +256,6 @@ def hybrid_retrieve_chunks(
             document_ids=document_ids,
         )
 
-    started_at = time.perf_counter()
     rankings = []
     for retriever in retrievers:
         retrieve_kwargs = {

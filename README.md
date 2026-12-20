@@ -192,6 +192,9 @@ The inference provider is deployment-configured. When OpenRouter or another exte
 ## Repository guide
 
 - [Architecture](docs/architecture.md) — components, request paths, ingestion and query flows.
+- [Engineering delivery status](docs/engineering-delivery-status.md) — current implementation checklist, verification evidence, and open risks.
+- [Deployment readiness](docs/deployment-readiness.md) — CI evidence and external deployment limitations.
+- [Security](docs/security.md) — authentication, tenant isolation, rate limiting, and known boundaries.
 - [Evaluation](docs/evaluation.md) — benchmark protocol, metrics, results, and limitations.
 - [Document processing lifecycle status](docs/document-processing-lifecycle-current-status.md) — implemented generation path, cleanup/deletion risks, and remaining correctness checklist.
 - backend/api/ — HTTP endpoints and SSE entry points.

@@ -89,10 +89,10 @@ Historical legacy-path results (not current production metrics):
 - **Recall@1 is 66.67% at best.** The 93.33% result is Recall@5.
 - On this historical baseline, Hybrid RRF found relevant evidence within the
   top 5 for 93.33% of evaluation questions and within the top 10 for 100%.
-- The cross-encoder reranker does **not** improve the current benchmark: its
+- The cross-encoder reranker did **not** improve this historical benchmark: its
   Recall@1/5/10 matches RRF and its MRR (0.7440) is slightly below RRF (0.7481).
-- Therefore NEXORA does not claim that reranking improved retrieval on the
-  current dataset.
+- Therefore NEXORA does not claim that reranking improved retrieval on this
+  historical dataset.
 - These are benchmark-specific measurements, not production accuracy guarantees.
 
 ## Metrics in simple English

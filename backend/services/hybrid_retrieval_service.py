@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from backend.core.config import settings
 from backend.core.logging import LOGGER_NAME
 from backend.repositories.qdrant_repository import QdrantRepository
+from backend.repositories.document_generation_repository import get_active_generation_chunks
 from backend.services.embedding_service import EmbeddingService
 from backend.services.retrieval_service import RetrievedChunk
 from backend.services.retrievers import (
@@ -177,6 +178,9 @@ def hybrid_retrieve_chunks(
     if not query.strip():
         raise ValueError("Query cannot be empty")
 
+    use_default_active_generation_retrievers = (
+        retrievers is None and use_active_generations
+    )
     if retrievers is None:
         if use_active_generations:
             retrievers = [
@@ -236,16 +240,35 @@ def hybrid_retrieve_chunks(
         )
         rerank_limit = final_limit
 
-    started_at = time.perf_counter()
-    rankings = [
-        retriever.retrieve(
+    active_generation_chunks = None
+    if use_default_active_generation_retrievers:
+        # Both default active-generation retrievers must use the same SQL
+        # snapshot. This avoids two full chunk reads and prevents dense and
+        # lexical results from mixing generations during concurrent promotion.
+        active_generation_chunks = get_active_generation_chunks(
             db=db,
             organization_id=organization_id,
-            query=query,
             document_ids=document_ids,
         )
-        for retriever in retrievers
-    ]
+
+    started_at = time.perf_counter()
+    rankings = []
+    for retriever in retrievers:
+        retrieve_kwargs = {
+            "db": db,
+            "organization_id": organization_id,
+            "query": query,
+            "document_ids": document_ids,
+        }
+        if (
+            active_generation_chunks is not None
+            and isinstance(
+                retriever,
+                (ActiveGenerationDenseRetriever, ActiveGenerationLexicalRetriever),
+            )
+        ):
+            retrieve_kwargs["active_chunks"] = active_generation_chunks
+        rankings.append(retriever.retrieve(**retrieve_kwargs))
     retriever_counts = [
         f"{type(retriever).__name__}:{len(ranking)}"
         for retriever, ranking in zip(retrievers, rankings)

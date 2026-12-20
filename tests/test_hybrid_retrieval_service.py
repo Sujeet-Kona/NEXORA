@@ -787,7 +787,7 @@ def test_hybrid_retrieval_surfaces_safe_error_when_reranker_fails(monkeypatch):
 
     class FakeRetriever:
         def retrieve(self, **kwargs):
-            return [make_chunk()]
+            return [make_chunk(1, "annual leave policy")]
 
     def fail_reranker():
         raise RuntimeError("private model path or provider detail")

@@ -193,7 +193,7 @@ active-generation summary/topic metadata, and corpus status counts. The page
 size is capped at 100. Document inventory questions use SQL metadata directly
 and do not invoke the LLM.
 
-Corpus overview questions use SQL keyset-style page traversal (bounded pages)
+Corpus overview questions use bounded SQL offset-paginated pages
 to aggregate topic terms and retain at most 12 document summaries for the
 generation context. Topic-to-document discovery checks active summary/topic
 metadata across the tenant's documents. The source list maps each selected

@@ -115,6 +115,20 @@ Run it with:
 .venv/bin/python -m backend.evaluation.benchmark --overlap-sweep
 ```
 
+A second command evaluates a separate holdout made from eight generated
+synthetic DOCX documents and 40 independently worded questions. It runs the
+actual DOCX extractor and production chunker for every overlap setting:
+
+```bash
+.venv/bin/python -m backend.evaluation.holdout_overlap_benchmark
+```
+
+The synthetic corpus is deliberately separate from the existing 16-document
+benchmark corpus. It is useful for repeatable regression checks, but it is not
+a substitute for evaluating newly supplied real-world customer documents.
+Its metrics are BM25 retrieval metrics only; it does not measure dense search,
+reranking, generation, citations, or semantic answer quality.
+
 This is an offline lexical-retrieval experiment. It does not establish the
 best overlap for dense retrieval, reranking, answer quality, citation support,
 or unseen documents. Those require the generation-managed live evaluation and

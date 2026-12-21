@@ -696,3 +696,31 @@ def test_streamed_knowledge_base_summary_preserves_document_citations(db):
     assert events[-1]["type"] == "done"
     assert events[-1]["answer"] == "Transformers use self-attention [1]."
     assert events[-1]["sources"][0].document_id == document.id
+
+
+def test_inventory_answer_separates_document_rows_with_newlines(monkeypatch):
+    import backend.services.rag_service as rag_service
+
+    monkeypatch.setattr(
+        rag_service,
+        "get_knowledge_base_overview_page",
+        lambda *args, **kwargs: {
+            "total_documents": 2,
+            "documents": [
+                {"name": "alpha.pdf", "status": "ready"},
+                {"name": "beta.pdf", "status": "ready"},
+            ],
+        },
+    )
+
+    answer = rag_service._overview_inventory_answer(
+        db=None,
+        organization_id=1,
+        document_ids=None,
+    )
+
+    assert answer.splitlines() == [
+        "Your knowledge base contains 2 document(s):",
+        "- alpha.pdf — ready",
+        "- beta.pdf — ready",
+    ]

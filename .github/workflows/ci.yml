@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, nexora/final-hardening]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

@@ -4,14 +4,14 @@
 **Branch under review:** `feat/query-normalization` (PR #31, ready for review)  
 **PR base:** `feat/frontend-production-integration` at `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`  
 **Reviewed application-code head:** `0ef78df11d141e6b47cc2bda5208f7b57cfdde84`  
-**Latest documentation-only head:** `a8a9157fefc784d6d92db91230722e3b0b842352`  
+**Latest documentation-only head:** `05f71a871f8f8255a48dbc7dec95bab92f5e6453`  
 **Scope:** integration base plus retrieval, security, UI, evaluation-harness, and reliability changes on the unmerged feature branch.
 
 ## 1. Executive status
 
 ### Repository integration CI: CURRENT CODE HEAD PASS
 
-PR #31 remains open and unmerged, stacked on PR #30. Application-code head `0ef78df11d141e6b47cc2bda5208f7b57cfdde84` passed GitHub Actions run [#50766412237](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50766412237) (#813), triggered by a push to `feat/query-normalization`. The test job completed with **831 passed in 154.36 seconds**. Subsequent commits `6ea84a8` and `a8a9157` only corrected these status documents and the PR description; CI run [#50768616958](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50768616958) (#815) is validating the latest documentation-only head. The run also passed production Compose smoke checks, PostgreSQL migrations, `pip-audit`, backend byte-compilation, Ruff lint, offline retrieval benchmark, chunk-overlap sweep, unseen synthetic DOCX holdout overlap benchmark, and the native ARM64 production image build. Chromium installation and the Playwright-based frontend browser tests were included in the pytest run; those browser tests use mocked API responses and do not prove a live browser journey against the complete backend/database/vector stack. This is CI evidence for the exact code head above, not a public deployment or production-operations sign-off.
+PR #31 remains open and unmerged, stacked on PR #30. Application-code head `0ef78df11d141e6b47cc2bda5208f7b57cfdde84` passed GitHub Actions run [#50766412237](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50766412237) (#813), triggered by a push to `feat/query-normalization`. The test job completed with **831 passed in 154.36 seconds**. Subsequent documentation-only commits updated the delivery status and PR description. The latest PR head `05f71a871f8f8255a48dbc7dec95bab92f5e6453` passed GitHub Actions run [#50768723506](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50768723506) (#817), including **831 passed in 167.98 seconds**. The run also passed production Compose smoke checks, PostgreSQL migrations, `pip-audit`, backend byte-compilation, Ruff lint, offline retrieval benchmark, chunk-overlap sweep, unseen synthetic DOCX holdout overlap benchmark, and the native ARM64 production image build. Chromium installation and the Playwright-based frontend browser tests were included in the pytest run; those browser tests use mocked API responses and do not prove a live browser journey against the complete backend/database/vector stack. This is CI evidence for the exact code head above, not a public deployment or production-operations sign-off.
 
 ### Public production deployment: NOT CLAIMED
 

@@ -1,4 +1,6 @@
-from backend.db.models import DocumentChunk, DocumentStatus
+from datetime import datetime, timedelta, timezone
+
+from backend.db.models import Document, DocumentChunk, DocumentStatus
 from backend.repositories.document_chunk_repository import (
     create_document_chunks,
     replace_document_chunks_for_attempt,
@@ -105,3 +107,40 @@ def test_attempt_chunk_replacement_can_write_empty_chunks(db):
     db.commit()
 
     assert _texts(db, document.id) == []
+
+
+def test_expired_attempt_cannot_replace_existing_chunks(db):
+    document = _document(db, "chunk-owner-expired@example.com")
+    create_document_chunks(
+        db,
+        document.id,
+        document.organization_id,
+        [("previous indexed text", 1, 1)],
+    )
+    db.commit()
+
+    attempt_id = claim_document_processing_attempt(
+        db,
+        document.id,
+        lease_seconds=60,
+    )
+    assert attempt_id is not None
+
+    document.processing_lease_expires_at = (
+        datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+    )
+    db.commit()
+
+    result = replace_document_chunks_for_attempt(
+        db=db,
+        document_id=document.id,
+        organization_id=document.organization_id,
+        attempt_id=attempt_id,
+        chunks=[("expired worker replacement", 1, 1)],
+    )
+
+    assert result is None
+    assert _texts(db, document.id) == ["previous indexed text"]
+    db.refresh(document)
+    assert document.status == DocumentStatus.PROCESSING
+    assert document.processing_attempt_id == attempt_id

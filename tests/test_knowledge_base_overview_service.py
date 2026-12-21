@@ -229,6 +229,8 @@ def test_overview_scans_multiple_pages_with_bounded_generation_context(db):
             summary=f"Document {index} covers a unique subject.",
             topics=["shared-topic", f"subject-{index}"],
         ))
+        # Persist the generation parent before inserting its composite-FK chunks.
+        db.flush()
         db.add(DocumentGenerationChunk(
             generation_id=generation_id,
             document_id=document.id,
@@ -300,6 +302,8 @@ def test_topic_discovery_searches_all_active_chunks_and_ignores_stale_legacy_chu
             summary="The handbook explains organizational policies and operations.",
             topics=["handbook", "organizational", "policies"],
         ))
+    # Generation chunks reference the composite generation ownership key.
+    db.flush()
     db.add_all([
         DocumentGenerationChunk(
             generation_id="deep-topic-active-generation",

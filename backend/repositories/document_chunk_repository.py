@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from sqlalchemy.orm import Session
 
 from backend.db.models import Document, DocumentChunk, DocumentStatus
@@ -174,6 +176,8 @@ def replace_document_chunks_for_attempt(
             Document.organization_id == organization_id,
             Document.status == DocumentStatus.PROCESSING,
             Document.processing_attempt_id == attempt_id,
+            Document.processing_lease_expires_at
+            > datetime.now(timezone.utc).replace(tzinfo=None),
         )
         .with_for_update()
         .first()

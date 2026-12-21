@@ -30,7 +30,7 @@ from backend.services.knowledge_base_overview_service import (
 
 
 _MULTI_PART_CLAUSE = re.compile(
-    r"(?:,\s*|\s+and\s+)(?=(?:what|how|why|who|which|when|where|"
+    r"(?:,\s*(?:and\s+)?|\s+and\s+)(?=(?:what|how|why|who|which|when|where|"
     r"compare|explain|identify|list|summari[sz]e|describe|calculate)\b)",
     re.IGNORECASE,
 )

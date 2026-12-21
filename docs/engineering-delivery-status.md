@@ -4,9 +4,9 @@
 **Working branch:** `feat/query-normalization`  
 **Stack base:** `feat/frontend-production-integration`  
 **Base SHA:** `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`  
-**Reviewed code head:** `df7257ff6f66436734102fb69c075d3252fba0a0` (application-code head; followed by documentation-only status refresh).  
-**Working PR:** [#31](https://github.com/Sujeet-Kona/NEXORA/pull/31), draft, open, unmerged  
-**Latest application-code CI:** PASS on exact code head `df7257ff6f66436734102fb69c075d3252fba0a0`. GitHub Actions run [#811](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50763995354) completed successfully: 831 tests passed in 160.22s; production Compose smoke, migrations, `pip-audit`, byte-compilation, Ruff, offline retrieval benchmark, chunk-overlap sweep, unseen synthetic DOCX holdout benchmark, and ARM64 image build passed. A documentation-only refresh follows this tested application-code head and triggers another CI run; do not describe the documentation commit itself as exact-head verified until that run completes.
+**Reviewed branch head:** `0ef78df11d141e6b47cc2bda5208f7b57cfdde84` (documentation-only status refresh; exact-head CI passed).  
+**Working PR:** [#31](https://github.com/Sujeet-Kona/NEXORA/pull/31), ready for review, open, unmerged  
+**Latest exact-head CI:** PASS on branch head `0ef78df11d141e6b47cc2bda5208f7b57cfdde84`. GitHub Actions run [#813](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50766412237) completed successfully: 831 tests passed in 154.36s; production Compose smoke, PostgreSQL migrations, `pip-audit`, byte-compilation, Ruff, offline retrieval benchmark, chunk-overlap sweep, unseen synthetic DOCX holdout benchmark, and ARM64 production image build passed. This validates the current branch head, but not a live public deployment.
 
 This is a working engineering checkpoint, not a production-readiness sign-off. Statuses below describe evidence inspected so far and must be refreshed as work continues.
 
@@ -23,7 +23,7 @@ This is a working engineering checkpoint, not a production-readiness sign-off. S
 | 7. Frontend/backend integration | PARTIAL | Same-origin UI supports authentication, workspace management, PDF/DOCX upload/replacement/deletion, status polling, streamed chat, and source-passage preview. Added stream cancellation and conversation/source reset on workspace switch or sign-out. Browser tests use mocked API responses; a complete journey against live PostgreSQL/Qdrant is not established. |
 | 8. Blue UI/UX redesign | IN PROGRESS | Added a blue/white design system, refined auth/workspace/chat/library spacing and typography, improved muted-text contrast, and aligned browser theme color. Browser checks cover theme tokens and tablet/mobile overflow; visual review and full accessibility audit remain pending. |
 | 9. Performance and resource management | PARTIAL | Added bounded tenant/document-scope vocabulary caching, shared active-generation chunk loading, a tenant/generation/chunk-signature BM25 index cache with size caps and lifecycle invalidation, fast cached embedding access after single initialization, and serialized cross-encoder inference. Active chunk text is still loaded from SQL per query; target-host resource profiling remains open. |
-| 10. Automated tests and CI | PASS (application-code head) | Exact application-code head `df7257f` passed run #811: 831 tests in 160.22s, production Compose smoke, migrations, `pip-audit`, byte-compilation, Ruff, offline retrieval benchmark, overlap/holdout sweeps, and ARM64 image build. The follow-up commit only refreshes deployment-status documentation; its own CI run is pending. |
+| 10. Automated tests and CI | PASS (exact branch head) | Exact branch head `0ef78df` passed run #813: 831 tests in 154.36s, production Compose smoke, migrations, `pip-audit`, byte-compilation, Ruff, offline retrieval benchmark, overlap/holdout sweeps, and ARM64 image build. |
 | 11. Docker and deployment | PARTIAL | Exact-head CI run #783 passed production Compose API/frontend smoke, migrations, and ARM64 image build. No live OCI VM, DNS/TLS, target-host inference, or external provider quota test is claimed. |
 | 12. Full end-to-end regression | NOT VERIFIED | Mocked browser tests exist. Real upload → process → query → citation → delete → restart/persistence journey against the complete deployed stack remains required. |
 | 13. Final deployment readiness | NOT READY | External deployment and operational drills remain unverified; several code-level audits are incomplete. |
@@ -55,7 +55,7 @@ This is a working engineering checkpoint, not a production-readiness sign-off. S
 
 ## Git and safety
 
-- PR #31 is draft and unmerged; base is the frontend integration branch.
+- PR #31 is ready for review and unmerged; base is the frontend integration branch.
 - PRs #23, #28, #29, and #30 remain part of the existing dependency stack and must be reviewed in order.
 - Never push directly to `main`, force-push, or merge without explicit approval.
 - Preserve the user's local environment and data. Do not use destructive Compose volume operations against existing user data.

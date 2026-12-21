@@ -3,15 +3,14 @@
 **Assessment date:** 2026-12-21
 **Branch under review:** `feat/query-normalization` (draft PR #31)  
 **PR base:** `feat/frontend-production-integration` at `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`  
-**Reviewed code head:** `3c552cef6dc3683ea81e1c09535ad02736621e5b`  
+**Reviewed code head:** `df7257ff6f66436734102fb69c075d3252fba0a0`  
 **Scope:** integration base plus retrieval, security, UI, evaluation-harness, and reliability changes on the unmerged feature branch.
 
 ## 1. Executive status
 
-### Repository integration CI: PREVIOUS HEAD PASS; CURRENT HEAD NOT VERIFIED
+### Repository integration CI: CURRENT CODE HEAD PASS
 
-PR #30 integration head `c07f058ce533267cd575b4fd5b2bc7bfe016f8ad`
-passed GitHub Actions run [#50629157414](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50629157414) (#678). Draft PR #31 is stacked on that branch and remains unmerged. The previous PR #31 run [#50664068672](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50664068672) (#783) passed on older head `4a2d7d112bfbc742576eb0413dc0adec789f6239`: 804 tests, Ruff, `pip-audit`, production Compose API/frontend smoke checks, migrations, offline retrieval benchmark, and ARM64 image build. No GitHub Actions workflow run or combined status is currently available for the current head `3c552cef6dc3683ea81e1c09535ad02736621e5b` (checked for `pull_request` and `push`). The older run does not verify the current head.
+PR #31 remains open and unmerged, stacked on PR #30. Exact code head `df7257ff6f66436734102fb69c075d3252fba0a0` passed GitHub Actions run [#50763995354](https://github.com/Sujeet-Kona/NEXORA/actions/runs/50763995354) (#811), triggered by a push to `feat/query-normalization`. The test job completed with **831 passed in 160.22 seconds**. The run also passed production Compose smoke checks, PostgreSQL migrations, `pip-audit`, backend byte-compilation, Ruff lint, offline retrieval benchmark, chunk-overlap sweep, unseen synthetic DOCX holdout overlap benchmark, and the native ARM64 production image build. Chromium installation and the Playwright-based frontend browser tests were included in the pytest run; those browser tests use mocked API responses and do not prove a live browser journey against the complete backend/database/vector stack. This is CI evidence for the exact code head above, not a public deployment or production-operations sign-off.
 
 ### Public production deployment: NOT CLAIMED
 

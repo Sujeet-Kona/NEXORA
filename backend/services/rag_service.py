@@ -263,7 +263,7 @@ def _overview_inventory_answer(
         lines.append(
             f"- {remaining} more document(s). Use the paginated knowledge-base overview endpoint to view the remaining documents."
         )
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def _overview_generation_question(question: str, metadata: dict) -> str:

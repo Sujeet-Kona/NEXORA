@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from backend.db.models import Document, DocumentChunk, DocumentStatus
+from backend.db.models import DocumentChunk, DocumentStatus
 from backend.repositories.document_chunk_repository import (
     create_document_chunks,
     replace_document_chunks_for_attempt,

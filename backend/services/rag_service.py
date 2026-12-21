@@ -43,15 +43,16 @@ def split_multi_question(question: str, *, max_parts: int = 4) -> list[str]:
         return []
     if max_parts < 2:
         raise ValueError("max_parts must be at least two")
-    parts = re.split(
-        r"[?.!]\s*(?=(?:what|how|why|who|which|when|where|can|could|does|do|is|are|will|would|explain|compare|describe|identify|summari[sz]e)\b)",
-        normalized,
-        flags=re.IGNORECASE,
+    starters = (
+        r"what|how|why|who|which|when|where|can|could|does|do|is|are|"
+        r"will|would|compare|explain|identify|list|summari[sz]e|describe|calculate"
     )
-    if len(parts) == 1:
-        parts = re.split(r";\s*", normalized)
-    if len(parts) == 1:
-        parts = _MULTI_PART_CLAUSE.split(normalized)
+    separator = (
+        rf"[?.!;]\s*(?=(?:{starters})\b)"
+        rf"|,\s*(?:and\s+)?(?=(?:{starters})\b)"
+        rf"|\s+and\s+(?=(?:{starters})\b)"
+    )
+    parts = re.split(separator, normalized, flags=re.IGNORECASE)
     parts = [
         re.sub(r"^and\s+", "", part.strip(" ,;"), flags=re.IGNORECASE)
         for part in parts if part.strip(" ,;")

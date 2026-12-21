@@ -315,6 +315,25 @@ def test_multi_question_decomposition_is_conservative_and_bounded():
         "who is eligible",
         "how many days remain after using eight days?",
     ]
+
+    assert split_multi_question(
+        "  What is RAG?  Compare it with fine-tuning; and is it useful?  "
+    ) == [
+        "What is RAG",
+        "Compare it with fine-tuning",
+        "is it useful?",
+    ]
+    assert split_multi_question(
+        "What is RAG, and is it useful?"
+    ) == ["What is RAG", "is it useful?"]
+    assert split_multi_question(
+        "Explain bread and butter."
+    ) == ["Explain bread and butter."]
+    assert split_multi_question("   ") == []
+    assert split_multi_question("What is RAG, , and how does it work?") == [
+        "What is RAG",
+        "how does it work?",
+    ]
     assert len(split_multi_question(
         "What is A, how does B work, why is C needed, "
         "compare D, and identify E?"
